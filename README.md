@@ -78,8 +78,8 @@ Follow the 6-screen `DemoPathBar` (`frontend/components/DemoPathBar.tsx`) or the
 | :---: | :--- | :--- |
 | **0:00–0:20** | **Dashboard** (`/dashboard`) | Select repo + PR, enter natural-language release objective, launch AI Release Workflow. |
 | **0:20–0:45** | **GitHub PR Analysis** (`/pull-requests`) | Inspect 7-dimension risk findings, Flagsmith flag recommendations, `PatchValidator` checks, and Draft PR (`draft=True`). |
-| **0:45–1:15** | **Flagsmith Hub & NovaShop** (`/flagsmith`, `:3001`) | Inspect live Flagsmith Project `#56055` flags, segments, Identity Variation Explainer, and NovaShop live evaluation. |
-| **1:15–1:45** | **Experiments** (`/experiments`) | Inspect Bayesian Beta-Binomial posteriors across Insufficient Data (`409`), Guardrail Breach (`409`), and Winning Variant (`202`). |
+| **0:45–1:15** | **Flagsmith Hub & NovaShop** (`/flagsmith`, `:3001`) | Inspect live Flagsmith Project `#56055` flags (including `#506` `new_payment_flow`), segments, Identity Variation Explainer, and NovaShop live evaluation. |
+| **1:15–1:45** | **Experiments** (`/experiments`) | Inspect Flagsmith Native `/results/` + local Beta-Binomial reconciliation on `#506` (`control` vs `express_token_v2`) across Insufficient Data (`409`), Guardrail Breach (`409`), and Winning Variant (`202`). |
 | **1:45–2:15** | **Approvals** (`/approvals`) | Request Category C promotion as Operator; approve as independent Reviewer (`requested_by_id != decided_by_id`). |
 | **2:15–2:40** | **Progressive Delivery** (`/progressive-delivery`) | Track staged canary rollout (`1% -> 100%`) and live Flagsmith `verify_live_state()` readback. |
 | **2:40–3:00** | **Release Report & Cleanup** (`/releases/[id]`) | Generate AST/TSX Cleanup Draft PR (`draft=True`), verify `409` pre-retirement gate, and retire flag safely. |
@@ -97,8 +97,8 @@ Every Flagsmith capability listed below is implemented in source code and verifi
 | **Environment Management (v1 + v2 Versioning)** | Inspects `use_v2_feature_versioning` per environment, creates draft versions, publishes `live_from`, and protects `production` behind `Category C` approval. | [`backend/app/integrations/flagsmith_client.py`](backend/app/integrations/flagsmith_client.py), [`backend/app/services/policy_engine.py`](backend/app/services/policy_engine.py) |
 | **Identity Targeting & Segments** | Trait segments (`rg_internal_testers`, `rg_qa_and_beta`, `rg_returning_enterprise`) + Identity Variation Explainer (`POST /identities/`). | [`backend/app/api/v1/flagsmith_hub.py`](backend/app/api/v1/flagsmith_hub.py) |
 | **Edge Evaluation** | Live Flagsmith Edge API (`https://edge.api.flagsmith.com/api/v1/`) + Flagsmith JS & Python SDKs in NovaShop. | [`demo-app/backend/app/flagsmith_service.py`](demo-app/backend/app/flagsmith_service.py), [`demo-app/frontend/`](demo-app/frontend/) |
-| **Experiment Configuration** | Creates/starts/stops Flagsmith native experiments (`#503`–`#506`) with metrics (`metric_id: 484`). | [`backend/app/agents/tools/experiment_tools.py`](backend/app/agents/tools/experiment_tools.py) |
-| **Event Tracking & Ingestion** | NovaShop emits `track_event` to Flagsmith + telemetry batches to `/api/v1/events/ingest` (`X-Ingest-Key` + `event_id` deduplication). | [`demo-app/backend/app/telemetry.py`](demo-app/backend/app/telemetry.py), [`backend/app/api/v1/events.py`](backend/app/api/v1/events.py) |
+| **Experiment Configuration & Native Results** | Creates/starts/stops Flagsmith native experiments (`#506` main 2-arm demo on `payment_completed`; `#503`–`#505` extended), polls `/results/` & `/results/refresh/`, and reconciles native `chance_to_win` with local Beta-Binomial posteriors. | [`backend/app/agents/tools/experiment_tools.py`](backend/app/agents/tools/experiment_tools.py), [`backend/app/analytics/recommendations.py`](backend/app/analytics/recommendations.py) |
+| **Event Tracking & Ingestion** | NovaShop instantiates `Flagsmith(..., enable_events=True)` to emit `track_exposure_event` + `track_event(event=...)` + `flush_events()` (`HTTP 202` to `events.api.flagsmith.com`) alongside telemetry batches to `/api/v1/events/ingest`. | [`demo-app/backend/app/flagsmith_service.py`](demo-app/backend/app/flagsmith_service.py), [`backend/app/api/v1/events.py`](backend/app/api/v1/events.py) |
 | **Management API & Live State Verification** | Fernet-encrypted `FLAGSMITH_ORG_TOKEN` client + post-mutation `verify_live_state()` readback + drift checks (`409 PreconditionDriftError`). | [`backend/app/agents/approval_executor.py`](backend/app/agents/approval_executor.py) |
 
 ---
@@ -129,7 +129,8 @@ ReleaseGuard AI runs inside `ReleaseGuardSupervisor` ([`backend/app/agents/super
 - **Minimum Sample Adequacy Gate (`min_exposures = 100`)**: Enforced on **unique deduplicated participants per arm**. Below `100`, returns `INSUFFICIENT_DATA` and blocks promotion (`409 EXPERIMENT_NOT_READY`).
 - **Guardrail Enforcement**: Evaluates `payment_failed` and `checkout_abandoned` against `guardrail_max_error_rate` (`0.05`), `soft_error_delta` (`0.015`), and `hard_error_delta` (`0.030`). Breaches return `GUARDRAIL_BREACHED` and block promotion (`409 GUARDRAIL_BREACHED`).
 - **Expected Loss Threshold**: Promotion requires `expected_loss_choose_treatment < 0.005`.
-- **Known Limitation (Two-Arm Scope)**: `BayesianCountsInput` compares **one Control arm vs. one Treatment arm**. For 3-variant Flagsmith flags like `#503` (`control` / `one_page_checkout` / `simplified_checkout`), the engine compares `control` vs. `one_page_checkout`, placing unmapped third-arm events into `unattributed_events`.
+- **Known Limitation (Two-Arm Scope)**: `BayesianCountsInput` compares **one Control arm vs. one Treatment arm**. The main demo uses 2-arm Flagsmith experiment **`#506` (`new_payment_flow`: `control` vs `express_token_v2`, metric `payment_completed`)**. 3-variant Flagsmith flags like **`#503` (`checkout_experience_v2`: `control` / `one_page_checkout` / `simplified_checkout`)** are labeled as 3-arm and kept outside the main demo path (unmapped third-arm events go to `unattributed_events`).
+- **Known Limitation (Flagsmith Native Refresh Cooldown & `is_final`)**: Flagsmith's `POST /results/refresh/` enforces a ~180s cooldown (`429`), and `is_final` remains `false` while an experiment is `running` even when `variants` and `inference` are populated. See [`docs/flagsmith/native-results-investigation.md`](docs/flagsmith/native-results-investigation.md).
 
 ---
 
@@ -214,13 +215,23 @@ docker compose up -d --build
 
 | Suite | Command | Observed Result |
 |---|---|---|
-| **Backend (`pytest`)** | `backend\.venv\Scripts\pytest.exe -q backend\tests` | **`167 passed`**, `0 failed` |
-| **Demo App (`pytest`)** | `PYTHONPATH=demo-app/backend backend\.venv\Scripts\pytest.exe -q demo-app/tests` | **`15 passed`**, `0 failed` |
+| **Backend (`pytest`)** | `backend\.venv\Scripts\pytest.exe -q backend\tests` | **`175 passed`**, `0 failed` |
+| **Demo App (`pytest`)** | `PYTHONPATH=demo-app/backend backend\.venv\Scripts\pytest.exe -q demo-app/tests` | **`16 passed`**, `0 failed` |
 | **Frontend (`tsc`, `eslint`, `vitest`)** | `cd frontend && npx tsc --noEmit && npm run lint && npx vitest run` | **`11 files / 33 tests passed`**, `tsc` & `eslint` exit `0` |
 
 ---
 
-## 12. Beyond the Core Demo
+## 12. Core vs. Extended Map
+
+### Core Demo Path (6 Screens)
+1. **Dashboard (`/dashboard`)** — Natural-language release objective & `ReleaseGuardSupervisor` launch.
+2. **GitHub PR Analysis (`/pull-requests`)** — 7-dim risk scoring, `PatchValidator`, Draft PRs (`draft=True`).
+3. **Flagsmith Hub & NovaShop (`/flagsmith`, `:3001`)** — Live Project `#56055` flags, segments, Identity Explainer, SDK evaluation.
+4. **Experiments (`/experiments`)** — `#506` (`new_payment_flow`) Beta-Binomial + Flagsmith Native `/results/` reconciliation.
+5. **Approvals (`/approvals`)** — Category C human approval (`requested_by_id != decided_by_id`), drift checks, `SHA-256` single-use.
+6. **Progressive Delivery & Cleanup (`/progressive-delivery`, `/flag-health`)** — Canary stages, `verify_live_state()`, AST/TSX Cleanup Draft PRs.
+
+### Extended Platform Capabilities (Beyond Core Demo)
 
 - **Multi-Repo Organization Intelligence (`/organization`)**: Directed dependency graphs and cross-repo blast radius assessment.
 - **DORA & Productivity Benchmarking (`/metrics`, `backend/scripts/run_benchmark.py`)**: `VERIFIED_MEASURED` automated timings alongside `ESTIMATED` manual baselines.
