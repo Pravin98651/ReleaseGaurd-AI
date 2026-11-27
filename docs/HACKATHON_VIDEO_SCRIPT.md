@@ -5,6 +5,11 @@
 **Main Demo Experiment:** Flagsmith `#506` (`new_payment_flow` — 2 arms: `control` vs `express_token_v2`, metric `payment_completed`).  
 *(Note: 3-arm `#503` `checkout_experience_v2` is kept outside the main demo path.)*
 
+| Flagsmith (System of Record) | ReleaseGuard AI (Governance & Control Plane) |
+|---|---|
+| Stores flags, v2 versions, segments, and native `/results/`. | Enforces `PolicyEngine` (A/B/C), non-self-approval, and drift checks (`409`). |
+| Evaluates identities via Edge & SDKs (`enable_events=True`). | Runs Beta-Binomial posteriors, reconciles native `/results/`, and opens Cleanup Draft PRs. |
+
 ---
 
 ### 0:00–0:25 — Control Plane & Objective (`/dashboard`)

@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     # --- Flagsmith Integration (21-27) ---
     FLAGSMITH_API_URL: str = "https://api.flagsmith.com/api/v1"
     FLAGSMITH_EDGE_API_URL: str = "https://edge.api.flagsmith.com/api/v1"
+    FLAGSMITH_UI_BASE_URL: str = "https://app.flagsmith.com"
     FLAGSMITH_ORG_TOKEN: str = ""
     FLAGSMITH_PROJECT_ID: str = ""
     FLAGSMITH_DEV_ENV_KEY: str = ""

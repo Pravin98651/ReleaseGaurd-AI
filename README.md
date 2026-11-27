@@ -88,6 +88,17 @@ Follow the 6-screen `DemoPathBar` (`frontend/components/DemoPathBar.tsx`) or the
 
 ## 5. How We Used Flagsmith
 
+### What Flagsmith Does vs. What ReleaseGuard Does
+
+| Responsibility | Flagsmith (System of Record & Runtime) | ReleaseGuard AI (Governance & Control Plane) |
+|---|---|---|
+| **Flag Storage & Versioning** | Stores flags, multivariate options, v2 draft/live versions, tags, and descriptions. | Syncs catalog (`FLAG_CATALOG`), validates changes, and writes lifecycle state back to tags/description. |
+| **Runtime Evaluation** | Evaluates identities at the Edge (`edge.api.flagsmith.com`) and via JS/Python SDKs. | Reads live Edge + Management state (`verify_live_state()`) and explains identity evaluations. |
+| **Targeting & Rollouts** | Hosts trait segments (`rg_internal_testers`, etc.) and percentage split allocations. | Plans Stage 0 segment overrides + progressive canary stages (`1% -> 100%`) with guardrail pauses. |
+| **Experimentation** | Tracks SDK exposures/conversions (`events.api.flagsmith.com`) and computes native `/results/`. | Runs pure-Python Beta-Binomial posteriors, enforces `min_exposures=100` + guardrails, and reconciles with Flagsmith native results. |
+| **Safety & Governance** | Executes flag/experiment state changes when authorized via Management API. | Enforces `PolicyEngine` (A/B/C/FORBIDDEN), non-self-approval, drift detection (`409`), and fail-closed agent kill switch. |
+| **Code & Cleanup** | Archives retired flags once safe. | Analyzes GitHub PRs (7-dim risk), generates AST/TSX Cleanup Draft PRs (`draft=True`), and blocks archival (`409`) while code references exist. |
+
 Every Flagsmith capability listed below is implemented in source code and verified against **Flagsmith Cloud Project `#56055`** (`Development #120019`, `Staging #120029`, `Production #120020`):
 
 | Capability | Implementation Details | Source Path |

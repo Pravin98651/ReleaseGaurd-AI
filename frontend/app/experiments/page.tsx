@@ -54,6 +54,8 @@ import {
   StatusBadge,
 } from "@/components/StatusBadges";
 import { PolicyGateBadge } from "@/components/PolicyGateBadge";
+import { OpenInFlagsmithLink } from "@/components/OpenInFlagsmithLink";
+import { buildFlagsmithExperimentUrl } from "@/lib/flagsmith-links";
 import {
   BayesianPosteriorChart,
   ConversionGuardrailChart,
@@ -426,6 +428,18 @@ function ExperimentsInner() {
                   <div className="flex flex-wrap items-center gap-2">
                     <EnvironmentBadge environment={exp.environment_name} />
                     <RecommendationBadge recommendation={exp.latest_recommendation} />
+                    {exp.flagsmith_experiment_id && (
+                      <span onClick={(e) => e.stopPropagation()}>
+                        <OpenInFlagsmithLink
+                          href={buildFlagsmithExperimentUrl(
+                            flags.find((f) => f.id === exp.feature_flag_id)?.flagsmith_project_id,
+                            exp.environment_key,
+                            exp.flagsmith_experiment_id
+                          )}
+                          label="Flagsmith"
+                        />
+                      </span>
+                    )}
                   </div>
                 </button>
               ))}
@@ -515,8 +529,17 @@ function ExperimentsInner() {
                     </span>
                   )}
                   {selectedExp.flagsmith_experiment_id ? (
-                    <span className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
-                      Flagsmith Exp #{selectedExp.flagsmith_experiment_id}
+                    <span className="inline-flex items-center gap-2">
+                      <span className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
+                        Flagsmith Exp #{selectedExp.flagsmith_experiment_id}
+                      </span>
+                      <OpenInFlagsmithLink
+                        href={buildFlagsmithExperimentUrl(
+                          flags.find((f) => f.id === selectedExp.feature_flag_id)?.flagsmith_project_id,
+                          selectedExp.environment_key,
+                          selectedExp.flagsmith_experiment_id
+                        )}
+                      />
                     </span>
                   ) : (
                     <span className="rounded border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 font-mono text-[11px] text-cyan-200">

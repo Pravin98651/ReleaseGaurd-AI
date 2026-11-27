@@ -25,6 +25,8 @@ import type {
   Repository,
 } from "@/types/releaseguard";
 import { cn, formatTimestamp } from "@/lib/utils";
+import { OpenInFlagsmithLink } from "@/components/OpenInFlagsmithLink";
+import { buildFlagsmithFeatureUrl } from "@/lib/flagsmith-links";
 import {
   ApprovalQueuedBanner,
   EmptyState,
@@ -386,7 +388,18 @@ export default function FlagHealthPage() {
               <SectionCard
                 title="Generate Cleanup Patch & Draft PR"
                 subtitle="Removes flag branch in code, validates in isolated temp dir, and opens Draft PR (never auto-merges)"
-                actions={<PolicyGateBadge category="B" compact />}
+                actions={
+                  <div className="flex items-center gap-2">
+                    <OpenInFlagsmithLink
+                      href={buildFlagsmithFeatureUrl(
+                        selectedFlag.flagsmith_project_id,
+                        Object.values(selectedFlag.env_states ?? {}).find((e) => !e.is_production)?.env_key,
+                        selectedFlag.flagsmith_feature_id
+                      )}
+                    />
+                    <PolicyGateBadge category="B" compact />
+                  </div>
+                }
               >
                 <div className="grid gap-3 sm:grid-cols-3">
                   <select

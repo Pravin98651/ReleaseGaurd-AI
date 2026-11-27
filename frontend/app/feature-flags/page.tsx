@@ -26,6 +26,8 @@ import type {
   RolloutStage,
 } from "@/types/releaseguard";
 import { cn, formatTimestamp, isProductionEnv } from "@/lib/utils";
+import { OpenInFlagsmithLink } from "@/components/OpenInFlagsmithLink";
+import { buildFlagsmithFeatureUrl } from "@/lib/flagsmith-links";
 import {
   ApprovalQueuedBanner,
   EmptyState,
@@ -570,6 +572,13 @@ export default function FeatureFlagsPage() {
                                 isProduction={prod}
                               />
                               <PolicyGateBadge category={prod ? "C" : "B"} compact />
+                              <OpenInFlagsmithLink
+                                href={buildFlagsmithFeatureUrl(
+                                  selectedFlag.flagsmith_project_id,
+                                  envState.env_key,
+                                  selectedFlag.flagsmith_feature_id
+                                )}
+                              />
                               {envState.use_v2_versioning && (
                                 <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300">
                                   Versioning v2

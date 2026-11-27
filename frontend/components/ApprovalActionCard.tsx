@@ -7,6 +7,11 @@ import { approveAction, getErrorMessage, rejectAction } from "@/lib/api";
 import { cn, formatTimestamp, truncateHash } from "@/lib/utils";
 import { PolicyGateBadge } from "@/components/PolicyGateBadge";
 import { EnvironmentBadge, StatusBadge } from "@/components/StatusBadges";
+import { OpenInFlagsmithLink } from "@/components/OpenInFlagsmithLink";
+import {
+  buildFlagsmithExperimentUrl,
+  buildFlagsmithFeatureUrl,
+} from "@/lib/flagsmith-links";
 import { triggerControlPlaneRefresh } from "@/hooks/use-control-plane-status";
 
 function formatRemaining(ms: number): string {
@@ -116,6 +121,23 @@ export function ApprovalActionCard({
             {approval.environment_name && (
               <EnvironmentBadge environment={approval.environment_name} />
             )}
+            {(() => {
+              const payload = (approval.action_payload ?? {}) as Record<string, unknown>;
+              const projId = (payload.flagsmith_project_id ?? payload.project_id) as
+                | string
+                | number
+                | undefined;
+              const envKey = (payload.environment_key ?? payload.env_key) as string | undefined;
+              const expId = payload.flagsmith_experiment_id as string | number | undefined;
+              const featId = (payload.flagsmith_feature_id ?? payload.feature_id) as
+                | string
+                | number
+                | undefined;
+              const href = expId
+                ? buildFlagsmithExperimentUrl(projId, envKey, expId)
+                : buildFlagsmithFeatureUrl(projId, envKey, featId);
+              return <OpenInFlagsmithLink href={href} />;
+            })()}
           </div>
           <h3 className="text-sm font-semibold text-slate-100">{approval.title}</h3>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400">

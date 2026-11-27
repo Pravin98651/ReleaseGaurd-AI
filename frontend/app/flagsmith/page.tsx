@@ -28,6 +28,12 @@ import {
   runFlagsmithTestHarness,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { OpenInFlagsmithLink } from "@/components/OpenInFlagsmithLink";
+import {
+  buildFlagsmithAuditLogUrl,
+  buildFlagsmithExperimentUrl,
+  buildFlagsmithFeatureUrl,
+} from "@/lib/flagsmith-links";
 import {
   EmptyState,
   ErrorBanner,
@@ -563,8 +569,14 @@ export default function FlagsmithHubPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono font-semibold text-indigo-300">{item.key}</span>
                           {item.registered_in_flagsmith ? (
-                            <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
-                              Live Flagsmith #{item.flagsmith_feature_id}
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                                Live Flagsmith #{item.flagsmith_feature_id}
+                              </span>
+                              <OpenInFlagsmithLink
+                                href={buildFlagsmithAuditLogUrl(data?.project_id)}
+                                label="Flagsmith Project"
+                              />
                             </span>
                           ) : (
                             <span className="rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
