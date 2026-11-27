@@ -57,16 +57,16 @@ from app.models import (  # noqa: E402
 
 REPO_OWNER = "Pravin98651"
 REPO_NAME = "ReleaseGaurd-AI"
-TARGET_FLAG_KEY = "checkout_experience_v2"
-TARGET_EXP_ID_FS = "503"
+TARGET_FLAG_KEY = "new_payment_flow"
+TARGET_EXP_ID_FS = "506"
 TARGET_ENV = "development"
 CONTROL_VAR = "control"
-TREATMENT_VAR = "one_page_checkout"
-THIRD_VAR = "simplified_checkout"
+TREATMENT_VAR = "express_token_v2"
+THIRD_VAR = ""
+TARGET_METRIC = "payment_completed"
 BASELINE_SPLIT = {
-    "control": 34,
-    "one_page_checkout": 33,
-    "simplified_checkout": 33,
+    "control": 50,
+    "express_token_v2": 50,
 }
 REVIEWER_EMAIL = "reviewer@releaseguard.local"
 REVIEWER_NAME = "ReleaseGuard Reviewer"
@@ -399,7 +399,7 @@ def _build_cohort_events(
             if idx < err_n:
                 outcome = "payment_failed"
             elif idx < err_n + conv_n:
-                outcome = "checkout_completed"
+                outcome = TARGET_METRIC
             else:
                 outcome = "checkout_abandoned"
 
@@ -758,13 +758,18 @@ async def execute_single_run(
             raise RuntimeError(f"Expected 409 on approval replay, got {replay_resp.status_code}")
 
         # Live Flagsmith Dev #120019 readback verification (Management + Edge)
+        expected_mv = (
+            {CONTROL_VAR: 0, TREATMENT_VAR: 100, THIRD_VAR: 0}
+            if THIRD_VAR
+            else {CONTROL_VAR: 0, TREATMENT_VAR: 100}
+        )
         post_mgmt_verify = await fs.verify_live_state(
             env_key=dev_env_key,
             feature_id=feature_id,
             flag_key=TARGET_FLAG_KEY,
             project_id=project_id,
             expected_enabled=True,
-            expected_mv_allocations={CONTROL_VAR: 0, TREATMENT_VAR: 100, THIRD_VAR: 0},
+            expected_mv_allocations=expected_mv,
             verify_edge=True,
         )
         if not post_mgmt_verify["matches"]:
@@ -986,10 +991,31 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Execute 3 repeatable Phase 1 Live Proof runs (Dev only).")
     parser.add_argument("--environment", default="development", help="Must be 'development'.")
     parser.add_argument("--runs", type=int, default=3, help="Number of complete repeatable runs (default: 3).")
+    parser.add_argument("--exp-id", default="506", help="Flagsmith experiment ID (default: 506).")
+    parser.add_argument("--flag-key", default="new_payment_flow", help="Flagsmith feature key (default: new_payment_flow).")
+    parser.add_argument("--repo", default="Pravin98651/ReleaseGaurd-AI", help="GitHub repo owner/name.")
+    parser.add_argument("--control-var", default="control", help="Control variation key.")
+    parser.add_argument("--treatment-var", default="express_token_v2", help="Treatment variation key.")
+    parser.add_argument("--third-var", default="", help="Optional third variation key (for 3-arm flags like #503).")
+    parser.add_argument("--metric", default="payment_completed", help="Primary conversion metric event type.")
     parser.add_argument("--api-url", default="http://localhost:8000", help="ReleaseGuard API base URL.")
     parser.add_argument("--demo-url", default="http://localhost:8001", help="NovaShop Demo API base URL.")
     parser.add_argument("--output-json", default="", help="Optional path to write JSON proof output.")
     args = parser.parse_args()
+
+    global REPO_OWNER, REPO_NAME, TARGET_FLAG_KEY, TARGET_EXP_ID_FS, CONTROL_VAR, TREATMENT_VAR, THIRD_VAR, TARGET_METRIC, BASELINE_SPLIT
+    if "/" in args.repo:
+        REPO_OWNER, REPO_NAME = args.repo.split("/", 1)
+    TARGET_EXP_ID_FS = str(args.exp_id)
+    TARGET_FLAG_KEY = args.flag_key
+    CONTROL_VAR = args.control_var
+    TREATMENT_VAR = args.treatment_var
+    THIRD_VAR = args.third_var
+    TARGET_METRIC = args.metric
+    if THIRD_VAR:
+        BASELINE_SPLIT = {CONTROL_VAR: 34, TREATMENT_VAR: 33, THIRD_VAR: 33}
+    else:
+        BASELINE_SPLIT = {CONTROL_VAR: 50, TREATMENT_VAR: 50}
 
     result = asyncio.run(main_async(args))
     print(json.dumps(result, indent=2))

@@ -469,9 +469,16 @@ async def main_async(args: argparse.Namespace) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Execute Phase 2 Cleanup Lifecycle Live Proof (Dev only).")
     parser.add_argument("--environment", default="development", help="Must be 'development'.")
+    parser.add_argument("--repo", default="Pravin98651/ReleaseGaurd-AI", help="GitHub repo owner/name.")
+    parser.add_argument("--flag-key", default="checkout_v2", help="Target Flagsmith feature key.")
     parser.add_argument("--api-url", default="http://localhost:8000", help="ReleaseGuard API base URL.")
     parser.add_argument("--output-json", default="", help="Optional path to write JSON proof output.")
     args = parser.parse_args()
+
+    global REPO_OWNER, REPO_NAME, TARGET_FLAG_KEY
+    if "/" in args.repo:
+        REPO_OWNER, REPO_NAME = args.repo.split("/", 1)
+    TARGET_FLAG_KEY = args.flag_key
 
     result = asyncio.run(main_async(args))
     if args.output_json:

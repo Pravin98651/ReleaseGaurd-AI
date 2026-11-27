@@ -1,5 +1,26 @@
 # ReleaseGuard AI — Phase 1 Live Proof Report (3 Repeatable Runs)
 
+## Latest Run: Experiment `#506` (`new_payment_flow`, 2-Arm Main Demo)
+
+**Executed At:** `2026-11-27T09:35:51.537318+00:00`  
+**Environment Scope:** `development` ONLY (Flagsmith Project `#56055`, Development `#120019` — Production `#120020` and GitHub `main` strictly untouched)  
+**Target Flag / Experiment:** `new_payment_flow` (`control` vs `express_token_v2`, Flagsmith Experiment `#506`, metric `payment_completed`)  
+**Command:** `python backend/scripts/phase1_live_proof.py --environment development --runs 3 --exp-id 506 --flag-key new_payment_flow`  
+**Raw JSON Evidence:** [`docs/phase1-live-proof-506.json`](phase1-live-proof-506.json) (`runs_completed: 3`, `open_github_prs_after: 0`)
+
+| Check | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| **Scenario C (`25/arm` Insufficient Data)** | `INSUFFICIENT_DATA`, `409 EXPERIMENT_NOT_READY` | `INSUFFICIENT_DATA`, `409 EXPERIMENT_NOT_READY` | `INSUFFICIENT_DATA`, `409 EXPERIMENT_NOT_READY` |
+| **Scenario B (`110/arm` Guardrail Breach)** | `GUARDRAIL_BREACHED`, `409 GUARDRAIL_BREACHED` | `GUARDRAIL_BREACHED`, `409 GUARDRAIL_BREACHED` | `GUARDRAIL_BREACHED`, `409 GUARDRAIL_BREACHED` |
+| **Scenario A (`120/arm` Winner)** | `VARIANT_WINS` (`P=0.99934`, `loss=7e-06`) | `VARIANT_WINS` (`P=0.99934`, `loss=7e-06`) | `VARIANT_WINS` (`P=0.99934`, `loss=7e-06`) |
+| **Category C Approval & Replay** | `approved` -> `executed`, replay `409` | `approved` -> `executed`, replay `409` | `approved` -> `executed`, replay `409` |
+| **Live Flagsmith Mgmt + Edge Readback** | `express_token_v2: 100%`, `control: 0%` | `express_token_v2: 100%`, `control: 0%` | `express_token_v2: 100%`, `control: 0%` |
+| **Teardown (`50/50` restored + PR closed)** | `restored=true`, PR `#18` closed, branch `204` | `restored=true`, PR `#19` closed, branch `204` | `restored=true`, PR `#20` closed, branch `204` |
+
+---
+
+## Historical Run: Experiment `#503` (`checkout_experience_v2`, 3-Arm Extended)
+
 **Executed At:** `2026-11-26T13:57:43.030365+00:00`  
 **Environment Scope:** `development` ONLY (Flagsmith Project `#56055`, Development `#120019` — Production `#120020` and GitHub `main` strictly untouched)  
 **Target Flag / Experiment:** `checkout_experience_v2` (Flag `#304842`, Flagsmith Experiment `#503`)  
