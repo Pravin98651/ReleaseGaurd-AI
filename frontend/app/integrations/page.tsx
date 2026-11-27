@@ -5,7 +5,9 @@ import { Bell, GitPullRequest, Plug, RefreshCw, RotateCcw } from "lucide-react";
 import {
   connectDiscordWebhook,
   connectSlackWebhook,
+  type FlagsmithObservability,
   getErrorMessage,
+  getFlagsmithObservability,
   listGitHubInstallations,
   listGitHubWebhookEvents,
   listNotificationIntegrations,
@@ -32,6 +34,7 @@ export default function IntegrationsCenterPage() {
   const [installations, setInstallations] = useState<GitHubInstallationRecord[]>([]);
   const [events, setEvents] = useState<GitHubWebhookEventRecord[]>([]);
   const [notifications, setNotifications] = useState<NotificationIntegrationSummary | null>(null);
+  const [fsObs, setFsObs] = useState<FlagsmithObservability | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,14 +46,16 @@ export default function IntegrationsCenterPage() {
   const [discordChannel, setDiscordChannel] = useState("#release-alerts");
 
   const loadAll = useCallback(async () => {
-    const [insts, evs, notifs] = await Promise.all([
+    const [insts, evs, notifs, fsRes] = await Promise.all([
       listGitHubInstallations(),
       listGitHubWebhookEvents(),
       listNotificationIntegrations(),
+      getFlagsmithObservability(true).catch(() => null),
     ]);
     setInstallations(Array.isArray(insts) ? insts : []);
     setEvents(Array.isArray(evs) ? evs : []);
     setNotifications(notifs);
+    setFsObs(fsRes);
   }, []);
 
   useEffect(() => {
@@ -59,12 +64,14 @@ export default function IntegrationsCenterPage() {
       listGitHubInstallations(),
       listGitHubWebhookEvents(),
       listNotificationIntegrations(),
+      getFlagsmithObservability(true).catch(() => null),
     ])
-      .then(([insts, evs, notifs]) => {
+      .then(([insts, evs, notifs, fsRes]) => {
         if (!active) return;
         setInstallations(Array.isArray(insts) ? insts : []);
         setEvents(Array.isArray(evs) ? evs : []);
         setNotifications(notifs);
+        setFsObs(fsRes);
         setError(null);
       })
       .catch((err) => {
@@ -163,6 +170,53 @@ export default function IntegrationsCenterPage() {
               value={notifications?.deliveries.length ?? 0}
             />
           </div>
+
+          {fsObs && fsObs.management_api && (
+            <SectionCard
+              title="Flagsmith Integration Observability"
+              subtitle={`Deployment Mode: ${fsObs.deployment_mode ?? "cloud"} · Project: ${fsObs.project_id ?? "unconfigured"} · Env: ${fsObs.environment ?? "none"}`}
+              actions={
+                <StatusBadge
+                  status={fsObs.external_state_verified ? "passed" : "warning"}
+                  label={fsObs.external_state_verified ? "State Verified" : "Unverified"}
+                />
+              }
+            >
+              <div className="grid gap-3 sm:grid-cols-3 text-xs">
+                <div className="rounded-lg border border-slate-800 bg-[#0d1119] p-3 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-200">Management REST API</span>
+                    <StatusBadge status={fsObs.management_api?.status === "healthy" ? "passed" : "failed"} label={fsObs.management_api?.status ?? "unknown"} />
+                  </div>
+                  <div className="font-mono text-[11px] text-slate-400 truncate">{fsObs.management_api?.api_url}</div>
+                  {fsObs.management_api?.last_error && (
+                    <div className="text-[11px] text-rose-300">{fsObs.management_api.last_error}</div>
+                  )}
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-[#0d1119] p-3 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-200">Flagsmith CLI v2</span>
+                    <StatusBadge status={fsObs.cli?.status === "healthy" ? "passed" : "warning"} label={fsObs.cli?.status ?? "unknown"} />
+                  </div>
+                  <div className="font-mono text-[11px] text-slate-400">
+                    {fsObs.cli?.cli_version || (fsObs.cli?.cli_binary_found ? "Installed" : "Not installed")} · Auth: {fsObs.cli?.auth_configured ? "Configured" : "Missing"}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-[#0d1119] p-3 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-200">Official Flagsmith MCP</span>
+                    <StatusBadge status={fsObs.mcp?.status === "healthy" ? "passed" : "warning"} label={fsObs.mcp?.status ?? "unknown"} />
+                  </div>
+                  <div className="font-mono text-[11px] text-slate-400">
+                    Tools discovered: {fsObs.mcp?.discovered_tool_count ?? 0}
+                  </div>
+                  {fsObs.mcp?.last_error && (
+                    <div className="text-[11px] text-rose-300">{fsObs.mcp.last_error}</div>
+                  )}
+                </div>
+              </div>
+            </SectionCard>
+          )}
 
           <div className="grid gap-6 lg:grid-cols-2">
             {/* GitHub App Installations */}

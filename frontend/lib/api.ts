@@ -305,6 +305,44 @@ export async function getAgentGovernance(): Promise<AgentGovernanceStatus> {
   return data;
 }
 
+export interface FlagsmithObservability {
+  deployment_mode: "cloud" | "self_hosted" | string;
+  project_id?: string | null;
+  environment?: string | null;
+  external_state_verified: boolean;
+  management_api: {
+    status: string;
+    api_url: string;
+    edge_api_url: string;
+    last_error?: string | null;
+  };
+  cli: {
+    status: string;
+    cli_binary_found: boolean;
+    cli_version?: string | null;
+    auth_configured: boolean;
+    api_url: string;
+  };
+  mcp: {
+    status: string;
+    enabled: boolean;
+    mcp_url?: string | null;
+    discovered_tool_count: number;
+    last_error?: string | null;
+  };
+  last_successful_operation?: { event_action: string; created_at: string } | null;
+  last_error?: { event_action: string; created_at: string } | null;
+}
+
+export async function getFlagsmithObservability(
+  probeMcp = false
+): Promise<FlagsmithObservability> {
+  const { data } = await requestJson<FlagsmithObservability>(
+    `/api/v1/integrations/flagsmith/observability?probe_mcp=${probeMcp}`
+  );
+  return data;
+}
+
 export interface FlagsmithAuditEntry {
   id: number | string | null;
   created_date: string | null;

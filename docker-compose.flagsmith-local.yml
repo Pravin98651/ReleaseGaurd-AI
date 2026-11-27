@@ -1,0 +1,52 @@
+services:
+  flagsmith-postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${FLAGSMITH_DB_USER:-flagsmith}
+      POSTGRES_PASSWORD: ${FLAGSMITH_DB_PASSWORD:-flagsmith_local_pass}
+      POSTGRES_DB: ${FLAGSMITH_DB_NAME:-flagsmith}
+    volumes:
+      - flagsmith_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${FLAGSMITH_DB_USER:-flagsmith} -d ${FLAGSMITH_DB_NAME:-flagsmith}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - flagsmith_local_net
+
+  flagsmith:
+    image: flagsmith/flagsmith:latest
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${FLAGSMITH_DB_USER:-flagsmith}:${FLAGSMITH_DB_PASSWORD:-flagsmith_local_pass}@flagsmith-postgres:5432/${FLAGSMITH_DB_NAME:-flagsmith}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-change-me-local-flagsmith-secret-key}
+      ENABLE_ADMIN_ACCESS_USER_PASS: "true"
+      ALLOW_REGISTRATION_WITHOUT_INVITE: "true"
+    ports:
+      - "${FLAGSMITH_LOCAL_PORT:-8200}:8000"
+    depends_on:
+      flagsmith-postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks:
+      - flagsmith_local_net
+
+volumes:
+  flagsmith_pgdata:
+
+networks:
+  flagsmith_local_net:
+    driver: bridge

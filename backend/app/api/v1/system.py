@@ -837,3 +837,127 @@ async def get_agent_governance_status(
         "flag_states": gov.flag_states,
         "flagsmith_url": flagsmith_url,
     }
+
+
+@system_v1_router.get("/integrations/flagsmith/observability")
+async def get_flagsmith_observability(
+    session: DBSession,
+    _: AuthenticatedOperator,
+    probe_mcp: bool = False,
+) -> dict[str, Any]:
+    """Live observability across Flagsmith Management REST, CLI v2, MCP, and deployment mode."""
+    from app.integrations.flagsmith_cli import FlagsmithCLIAdapter, resolve_flagsmith_profile
+    from app.integrations.flagsmith_client import FlagsmithAPIError, FlagsmithClient
+    from app.integrations.flagsmith_mcp import FlagsmithMCPError, FlagsmithMCPManager
+
+    profile = resolve_flagsmith_profile()
+    cli_info = FlagsmithCLIAdapter().inspect_config()
+
+    # 1. Management API live probe
+    mgmt_status = "misconfigured"
+    mgmt_error: str | None = None
+    verified_state = False
+    if profile["org_token"] and profile["project_id"]:
+        try:
+            fs = FlagsmithClient(
+                org_token=profile["org_token"],
+                api_url=profile["api_url"],
+                edge_api_url=profile["edge_api_url"],
+                timeout=6.0,
+            )
+            await fs.list_flags(int(profile["project_id"]))
+            mgmt_status = "healthy"
+            verified_state = True
+        except (FlagsmithAPIError, ValueError, Exception) as exc:  # noqa: BLE001
+            mgmt_status = "unavailable"
+            mgmt_error = str(exc)
+
+    # 2. CLI v2 status
+    cli_status = "unavailable"
+    if cli_info["cli_binary_found"] and cli_info["cli_available"]:
+        cli_status = "healthy" if cli_info["auth_configured"] else "misconfigured"
+
+    # 3. MCP status
+    mcp_mgr = FlagsmithMCPManager()
+    mcp_status = "disabled" if not mcp_mgr.enabled else "misconfigured"
+    mcp_tool_count = len(mcp_mgr._tools_by_name)
+    mcp_error: str | None = None
+    if mcp_mgr.enabled and mcp_mgr.mcp_url and mcp_mgr.org_token:
+        if probe_mcp:
+            try:
+                tools = await mcp_mgr.discover_tools(force_refresh=True)
+                mcp_tool_count = len(tools)
+                mcp_status = "healthy"
+            except FlagsmithMCPError as exc:
+                mcp_status = "unavailable"
+                mcp_error = exc.message
+        else:
+            mcp_status = "healthy" if mcp_tool_count > 0 else "configured_unprobed"
+
+    # 4. Last successful operation & last error from AuditLog
+    last_ok = (
+        await session.execute(
+            select(AuditLog)
+            .where(
+                AuditLog.status == AuditStatus.SUCCESS,
+                AuditLog.event_action.like("flagsmith.%"),
+            )
+            .order_by(AuditLog.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    last_err = (
+        await session.execute(
+            select(AuditLog)
+            .where(
+                AuditLog.status.in_([AuditStatus.FAILED, AuditStatus.BLOCKED]),
+                AuditLog.event_action.like("flagsmith.%"),
+            )
+            .order_by(AuditLog.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+    return {
+        "deployment_mode": profile["deployment_mode"],
+        "project_id": profile["project_id"] or None,
+        "environment": "development" if profile["dev_env_key"] else None,
+        "external_state_verified": verified_state,
+        "management_api": {
+            "status": mgmt_status,
+            "api_url": profile["api_url"],
+            "edge_api_url": profile["edge_api_url"],
+            "last_error": mgmt_error,
+        },
+        "cli": {
+            "status": cli_status,
+            "cli_binary_found": cli_info["cli_binary_found"],
+            "cli_version": cli_info["cli_version"],
+            "auth_configured": cli_info["auth_configured"],
+            "api_url": cli_info["api_url"],
+        },
+        "mcp": {
+            "status": mcp_status,
+            "enabled": mcp_mgr.enabled,
+            "mcp_url": mcp_mgr.mcp_url or None,
+            "discovered_tool_count": mcp_tool_count,
+            "last_error": mcp_error,
+        },
+        "last_successful_operation": (
+            {
+                "event_action": last_ok.event_action,
+                "created_at": ensure_utc(last_ok.created_at).isoformat(),
+            }
+            if last_ok
+            else None
+        ),
+        "last_error": (
+            {
+                "event_action": last_err.event_action,
+                "created_at": ensure_utc(last_err.created_at).isoformat(),
+                "details": redact_dict(last_err.details or {}),
+            }
+            if last_err
+            else None
+        ),
+    }
