@@ -13,6 +13,7 @@ from fastapi import APIRouter, Query, Response
 from sqlalchemy import func, select
 
 from app.api.deps import AuthenticatedOperator, DBSession
+from app.core.config import get_settings
 from app.models import (
     AuditLog,
     AuditStatus,
