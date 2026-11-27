@@ -1078,6 +1078,22 @@ async def generate_flag_cleanup_pr(
             }
         )
         flag.lifecycle_details = details
+        try:
+            from app.services.flagsmith_writeback import write_back_lifecycle_to_flagsmith
+
+            fs_client = await ctx.get_flagsmith_client()
+            await write_back_lifecycle_to_flagsmith(
+                session,
+                fs_client,
+                flag=flag,
+                lifecycle_status=FlagLifecycleStatus.CLEANUP_PR_CREATED,
+                summary=f"Opened cleanup Draft PR #{change.draft_pr_number}",
+                pr_url=change.draft_pr_url,
+                approver_name=operator.display_name,
+                actor_id=str(operator.id),
+            )
+        except Exception:  # noqa: BLE001
+            pass
         await PolicyEngine.record_audit_log(
             session,
             actor_type=ActorType.USER,

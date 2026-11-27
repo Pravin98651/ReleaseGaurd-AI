@@ -1501,3 +1501,72 @@ class FlagsmithClient:
             "status_code": resp.status_code,
             "details": details,
         }
+
+    # ------------------------------------------------------------------
+    # Tags, Feature Metadata & Audit Log (Items 3 & 4)
+    # ------------------------------------------------------------------
+
+    async def list_tags(self, project_id: int | str) -> list[dict[str, Any]]:
+        resp = await self._mgmt("GET", f"/projects/{project_id}/tags/")
+        return _extract_items(resp.json())
+
+    async def ensure_tag(
+        self,
+        project_id: int | str,
+        label: str,
+        *,
+        color: str = "#6366f1",
+    ) -> dict[str, Any]:
+        tags = await self.list_tags(project_id)
+        for t in tags:
+            if str(t.get("label") or "").strip().lower() == label.strip().lower():
+                return t
+        resp = await self._mgmt(
+            "POST",
+            f"/projects/{project_id}/tags/",
+            json_body={"label": label, "color": color},
+        )
+        return dict(resp.json())
+
+    async def get_feature(self, project_id: int | str, feature_id: int | str) -> dict[str, Any]:
+        resp = await self._mgmt("GET", f"/projects/{project_id}/features/{feature_id}/")
+        return dict(resp.json())
+
+    async def update_feature_metadata(
+        self,
+        project_id: int | str,
+        feature_id: int | str,
+        *,
+        description: str | None = None,
+        tag_ids: list[int] | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {}
+        if description is not None:
+            body["description"] = description
+        if tag_ids is not None:
+            body["tags"] = tag_ids
+        if not body:
+            return await self.get_feature(project_id, feature_id)
+        resp = await self._mgmt(
+            "PATCH",
+            f"/projects/{project_id}/features/{feature_id}/",
+            json_body=body,
+        )
+        return dict(resp.json())
+
+    async def get_audit_logs(
+        self,
+        *,
+        project_id: int | str | None = None,
+        environment_key: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"page": page, "page_size": page_size}
+        if project_id:
+            params["project"] = str(project_id)
+        if environment_key:
+            params["environment"] = environment_key
+        resp = await self._mgmt("GET", "/audit/", params=params)
+        payload = resp.json()
+        return dict(payload) if isinstance(payload, dict) else {"results": payload, "count": len(payload)}

@@ -666,6 +666,23 @@ async def handle_flagsmith_delete_or_archive_flag(
     )
     flag.lifecycle_details = details
 
+    try:
+        from app.services.flagsmith_writeback import write_back_lifecycle_to_flagsmith
+
+        wb_res = await write_back_lifecycle_to_flagsmith(
+            ctx.session,
+            client,
+            flag=flag,
+            lifecycle_status=FlagLifecycleStatus.CLEANED_UP,
+            summary=f"Retired ({args.action}): {args.reason}",
+            actor_id=str(ctx.user_id) if ctx.user_id else None,
+        )
+        if wb_res.get("warning"):
+            details["writeback_warning"] = wb_res["warning"]
+            flag.lifecycle_details = details
+    except Exception:  # noqa: BLE001
+        pass
+
     await ctx.session.commit()
     return FlagsmithDeleteOrArchiveFlagOutput(
         flag_key=args.flag_key,
@@ -683,6 +700,7 @@ async def transition_flag_post_promotion(
     winning_variation: str | None = None,
     exclude_experiment_id: uuid.UUID | None = None,
     exclude_rollout_id: uuid.UUID | None = None,
+    client: Any = None,
 ) -> FlagDependencyReport:
     """Inspect flag dependencies after promotion/100% rollout and transition lifecycle state."""
     exp_stmt = select(Experiment).where(
@@ -757,6 +775,22 @@ async def transition_flag_post_promotion(
     if winning_variation:
         details["winning_variation"] = winning_variation
     flag.lifecycle_details = details
+    if client is not None and flag.flagsmith_project_id and flag.flagsmith_feature_id:
+        try:
+            from app.services.flagsmith_writeback import write_back_lifecycle_to_flagsmith
+
+            wb_res = await write_back_lifecycle_to_flagsmith(
+                session,
+                client,
+                flag=flag,
+                lifecycle_status=flag.lifecycle_status,
+                summary=f"Post-promotion ({source}): winner={winning_variation or 'n/a'}",
+            )
+            if wb_res.get("warning"):
+                details["writeback_warning"] = wb_res["warning"]
+                flag.lifecycle_details = details
+        except Exception:  # noqa: BLE001
+            pass
     return report
 
 

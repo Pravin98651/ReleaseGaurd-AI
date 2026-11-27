@@ -181,6 +181,7 @@ ALWAYS_CATEGORY_B_ACTIONS = frozenset(
         "flagsmith_create_flag",
         "flagsmith.upsert_percentage_segment",
         "flagsmith_upsert_percentage_segment",
+        "flagsmith.writeback_metadata",
     }
 )
 
