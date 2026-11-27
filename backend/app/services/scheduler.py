@@ -706,6 +706,16 @@ class SchedulerService:
         pid = int(cfg["project_id"]) if cfg.get("project_id") is not None else None
         repo_id = uuid.UUID(str(cfg["repository_id"])) if cfg.get("repository_id") else None
         out = await handle_scan_flag_health(ctx, ScanFlagHealthInput(project_id=pid, repository_id=repo_id))
+        try:
+            from app.services.flagsmith_audit import detect_out_of_band_flagsmith_changes
+
+            oob = await detect_out_of_band_flagsmith_changes(session)
+            out["out_of_band_poll"] = {
+                "checked": oob.get("checked"),
+                "out_of_band_count": oob.get("out_of_band_count", 0),
+            }
+        except Exception:  # noqa: BLE001
+            pass
         unhealthy = int(out.get("unhealthy_flags", 0))
         if unhealthy > 0:
             await create_notification(

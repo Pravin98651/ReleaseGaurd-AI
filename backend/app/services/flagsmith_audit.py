@@ -188,3 +188,82 @@ def find_matching_flagsmith_audit_entry(
 
         return entry
     return None
+
+
+async def detect_out_of_band_flagsmith_changes(
+    session: Any,
+    *,
+    client: FlagsmithClient | None = None,
+) -> dict[str, Any]:
+    """Polling fallback (no public webhook tunnel): flagsmith audit entries without matching ReleaseGuard actions."""
+    from datetime import timedelta
+    from sqlalchemy import select
+    from app.models import AuditLog, FeatureFlag, NotificationCategory
+    from app.services.notification_service import create_notification
+
+    res = await fetch_flagsmith_audit_logs(client=client, page=1, page_size=25, force_refresh=True)
+    if not res.get("available"):
+        return {"checked": False, "out_of_band_count": 0, "reason": res.get("error")}
+
+    items = res.get("items") or []
+    out_of_band: list[dict[str, Any]] = []
+    for entry in items:
+        rel_type = str(entry.get("related_object_type") or "").upper()
+        if rel_type not in {"FEATURE", "FEATURE_STATE", "EF_VERSION", "SEGMENT"}:
+            continue
+        rel_id = entry.get("related_object_id")
+        entry_dt = _parse_iso(entry.get("created_date")) or datetime.now(UTC)
+        win_start = entry_dt - timedelta(minutes=15)
+        win_end = entry_dt + timedelta(minutes=15)
+
+        recent_rg = (
+            await session.execute(
+                select(AuditLog)
+                .where(
+                    AuditLog.created_at >= win_start,
+                    AuditLog.created_at <= win_end,
+                    AuditLog.event_action.in_(
+                        [
+                            "approval.executed",
+                            "flagsmith.state_writeback",
+                            "flagsmith.catalog_provisioned",
+                            "flagsmith.segment_override_applied",
+                        ]
+                    ),
+                )
+                .limit(20)
+            )
+        ).scalars().all()
+        if recent_rg:
+            continue
+
+        out_of_band.append(entry)
+        if rel_id is not None:
+            flag = (
+                await session.execute(
+                    select(FeatureFlag).where(FeatureFlag.flagsmith_feature_id == int(rel_id)).limit(1)
+                )
+            ).scalar_one_or_none()
+            if flag is not None:
+                details = dict(flag.lifecycle_details or {})
+                details["out_of_band_change"] = {
+                    "detected_at": datetime.now(UTC).isoformat(),
+                    "log": entry.get("log"),
+                    "author": entry.get("author_name"),
+                }
+                flag.lifecycle_details = details
+
+        await create_notification(
+            session,
+            category=NotificationCategory.FLAG_HEALTH_ALERT,
+            severity="warning",
+            title="Out-of-Band Flagsmith Change Detected (Polling)",
+            message=f"{entry.get('log')} (by {entry.get('author_name')})",
+            resource_type="feature_flag",
+            resource_id=str(rel_id or "flagsmith"),
+            environment_name=entry.get("environment_name"),
+            action_href="/audit-logs",
+            dedupe_minutes=30,
+        )
+
+    return {"checked": True, "out_of_band_count": len(out_of_band), "items": out_of_band}

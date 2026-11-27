@@ -102,3 +102,48 @@ async def test_fetch_flagsmith_audit_logs_handles_api_error() -> None:
     assert "Flagsmith audit log unavailable" in res["error"]
     assert res["items"] == []
     clear_flagsmith_audit_cache()
+
+
+@pytest.mark.asyncio
+async def test_detect_out_of_band_flagsmith_changes_polling(session_factory) -> None:
+    from app.models import FeatureFlag, FlagType, Notification
+    from app.services.flagsmith_audit import detect_out_of_band_flagsmith_changes
+    from sqlalchemy import select
+
+    clear_flagsmith_audit_cache()
+    client = _FakeAuditClient(
+        pages={
+            1: {
+                "count": 1,
+                "next": None,
+                "results": [
+                    {
+                        "id": 555,
+                        "created_date": "2026-11-27T10:00:00Z",
+                        "log": "Manual toggle in Flagsmith UI",
+                        "author": {"first_name": "External", "last_name": "User"},
+                        "environment": {"name": "Development"},
+                        "related_object_type": "FEATURE_STATE",
+                        "related_object_id": 304846,
+                    }
+                ],
+            }
+        }
+    )
+    async with session_factory() as session:
+        flag = FeatureFlag(
+            key="new_payment_flow",
+            flag_type=FlagType.MULTIVARIATE,
+            flagsmith_project_id=56055,
+            flagsmith_feature_id=304846,
+        )
+        session.add(flag)
+        await session.flush()
+
+        res = await detect_out_of_band_flagsmith_changes(session, client=client)  # type: ignore[arg-type]
+        assert res["checked"] is True
+        assert res["out_of_band_count"] == 1
+        assert flag.lifecycle_details.get("out_of_band_change") is not None
+        notifs = (await session.execute(select(Notification))).scalars().all()
+        assert len(notifs) == 1
+    clear_flagsmith_audit_cache()
