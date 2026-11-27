@@ -28,9 +28,9 @@
 - **Action:** Select `#506` (`new_payment_flow`). Highlight `Simulated` badge for NovaShop synthetic traffic, Flagsmith Native Results + Reconciliation panel, and readiness gates.
 - **Narration:** *"Synthetic NovaShop cohorts (`synthetic_test_traffic: True`) flow both to Flagsmith's Events API and our pure-Python Beta-Binomial engine. Watch the safety gates: under 100 users/arm blocks promotion (`409`), a `payment_failed` spike triggers rollback (`409`), and once 120+/arm pass with Flagsmith Native `/results/` aligned, promotion unlocks (`202`)."*
 
-### 1:55–2:25 — Category C Human Approval (`/approvals`)
-- **Action:** Show Operator request -> switch to independent Reviewer -> Approve.
-- **Narration:** *"Winner promotion is `Category C`—the requester cannot self-approve (`requested_by_id != decided_by_id`). Approvals are `SHA-256` hash-bound, single-use (`409` on replay), and re-check live Flagsmith state for drift before execution."*
+### 1:55–2:25 — Kill Switch & Category C Approval (`/approvals` & `/audit-logs`)
+- **Action:** Briefly toggle `releaseguard_agent_enabled` off -> show persistent halted banner (`503 AGENT_HALTED`), turn back on -> independent Reviewer approves -> click **Verify in Flagsmith Audit** ("Flagsmith confirms") on `/audit-logs`.
+- **Narration:** *"Flagsmith even governs the agent itself: turning off `releaseguard_agent_enabled` halts all mutating actions fail-closed (`503`), while never being able to loosen `Category C`. With the switch back on, an independent reviewer approves (`requested_by_id != decided_by_id`, single-use `SHA-256`) and `/audit-logs` checks Flagsmith directly."*
 
 ### 2:25–3:00 — Live Readback, Rollout & Cleanup (`/progressive-delivery` & `/flag-health`)
 - **Action:** Show `verify_live_state()` Edge readback (`100% express_token_v2`) and Cleanup Draft PR / `409` pre-retirement gate.

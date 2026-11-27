@@ -10,6 +10,7 @@ This walkthrough maps **ReleaseGuard AI**'s six core subsystems directly to veri
 - **Entry & Routing:** `ReleaseGuardSupervisor` (`backend/app/agents/supervisor.py`) builds a LangGraph `StateGraph` and routes prompts via `route_specialist(user_prompt, specialist_hint)` to `pr_agent`, `flag_agent`, or `experiment_agent` (`backend/app/agents/specialists/`).
 - **Manual Function Calling Only:** Gemini (`google-genai`) runs with Automatic Function Calling disabled (`AFC = Disabled`). Every proposed tool call is intercepted by `_check_scope_violation(...)` and `PolicyEngine.classify_action(...)` before any external mutation occurs.
 - **Untrusted Input Sandboxing:** PR diffs and user prompts are wrapped in XML delimiters so untrusted repo content cannot hijack tool routing.
+- **Fail-Closed Flagsmith Governance (`backend/app/services/agent_governance.py`):** `get_agent_governance_state()` evaluates `releaseguard_agent_enabled` and `category_b_requires_confirmation` with an 8s TTL cache (`FLAGSMITH_GOVERNANCE_CACHE_TTL_SECONDS`). If `releaseguard_agent_enabled` is off or Flagsmith is unreachable, `PolicyEngine.assert_agent_governance_allows_mutation(...)` blocks Category B/C mutations (`503 AGENT_HALTED`) and writes an `AuditLog` entry. Flagsmith can only tighten (never loosen) policy.
 
 ### Subsystem 2: PolicyEngine, Approval Gate & Live Execution Verification
 - **Policy Categories (`backend/app/services/policy_engine.py`):**
@@ -68,3 +69,11 @@ This walkthrough maps **ReleaseGuard AI**'s six core subsystems directly to veri
     **A:** `request-delete` checks the Flag Health AST/TSX scan and returns `409 CLEANUP_PRECONDITION_UNMET` while `code_references` remain.
 12. **Q: What happens if Flagsmith Edge API is momentarily slow after a v2 publish?**  
     **A:** `verify_live_state` polls Edge convergence and records both Management and Edge readback in the immutable `AuditLog` so operators see verified state, not assumptions.
+13. **Q: What if Flagsmith is down or unreachable?**  
+    **A:** `get_agent_governance_state()` fails closed: all mutating Category B/C actions are blocked (`503 AGENT_HALTED`), an `AuditLog` entry is recorded, and the UI displays a persistent halted banner with an "Open in Flagsmith" link. Read-only Category A analysis continues in `agent_halted` mode.
+14. **Q: Can a Flagsmith flag loosen your PolicyEngine?**  
+    **A:** Never. `PolicyEngine.evaluate_action` uses `bool(env_floor or flag_value)` for `category_b_requires_confirmation` and never lets any flag disable `Category C`, `FORBIDDEN_ACTIONS`, non-self-approval, or drift checks.
+15. **Q: How do you keep Flagsmith in sync with ReleaseGuard lifecycle state?**  
+    **A:** `write_back_lifecycle_to_flagsmith` (`backend/app/services/flagsmith_writeback.py`) sets `rg:*` project tags and merges a delimited `--- ReleaseGuard ---` block into the feature description while preserving human text.
+16. **Q: Why use scheduled audit-log polling instead of webhooks or native Change Requests?**  
+    **A:** Our stack runs locally in Docker (no public webhook tunnel), and our Flagsmith Free plan (`#41822`) does not include native Change Requests (Scale-Up/Enterprise only). Polling reuses `fetch_flagsmith_audit_logs` cleanly without new infrastructure.
