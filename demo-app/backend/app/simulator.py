@@ -142,6 +142,11 @@ async def run_simulation(
             else:
                 checkout_version = eval_res.checkout_version
                 variation_key = eval_res.variation_key
+                await flagsmith_service.track_exposure(
+                    user_id=user_id,
+                    flag_key=flagsmith_service.flag_key,
+                    variation=str(eval_res.value or variation_key),
+                )
         else:
             checkout_version = "v2" if idx % 2 == 0 else "v1"
             variation_key = "treatment" if checkout_version == "v2" else "control"
@@ -201,6 +206,18 @@ async def run_simulation(
         if outcome_event == "checkout_completed":
             acc.completed += 1
             acc.revenue_total += cart_total
+            if use_live_flagsmith:
+                native_event = (
+                    "payment_completed"
+                    if flagsmith_service.flag_key == "new_payment_flow"
+                    else "checkout_completed"
+                )
+                await flagsmith_service.track_conversion(
+                    user_id=user_id,
+                    event_name=native_event,
+                    value=cart_total,
+                    metadata={"scenario": req.scenario, "variation": variation_key},
+                )
         elif outcome_event == "payment_failed":
             acc.payment_failed += 1
         else:

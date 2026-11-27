@@ -569,6 +569,25 @@ export interface ExperimentAnalysis {
     stale?: boolean;
     metric_id?: number | null;
     srm_p_value?: number | null;
+    variants?: Record<string, { n?: number; sum?: number; sum_squares?: number }>;
+    inference?: Record<
+      string,
+      { lift?: number; ci_low?: number; ci_high?: number; chance_to_win?: number }
+    >;
+    reconciliation?: {
+      status: "aligned" | "disagreement" | "pending" | string;
+      agreed?: boolean | null;
+      local_prob_beats_control?: number;
+      native_chance_to_win?: number | null;
+      native_lift?: number | null;
+      native_ci_low?: number | null;
+      native_ci_high?: number | null;
+      control_n?: number;
+      control_sum?: number | null;
+      treatment_n?: number;
+      treatment_sum?: number | null;
+      detail?: string;
+    };
     note?: string;
   } | null;
 }

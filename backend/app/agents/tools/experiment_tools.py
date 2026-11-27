@@ -16,6 +16,7 @@ from app.analytics.recommendations import (
     evaluate_experiment_readiness,
     evaluate_recommendation,
     map_flagsmith_native_results,
+    reconcile_native_and_local_results,
 )
 from app.core.config import get_settings
 from app.core.database import utcnow
@@ -442,6 +443,12 @@ async def handle_compute_bayesian_experiment_analysis(
             analysis_dict["flagsmith_native_results"] = native_res
 
     native_summary = map_flagsmith_native_results(native_res)
+    native_summary["reconciliation"] = reconcile_native_and_local_results(
+        result,
+        native_summary,
+        control_variation=exp.control_variation,
+        treatment_variation=exp.treatment_variation,
+    )
     latest_event_at = events[-1].occurred_at if events else None
     readiness = evaluate_experiment_readiness(
         analysis=result,

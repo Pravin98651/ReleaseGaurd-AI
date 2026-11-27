@@ -524,7 +524,81 @@ def map_flagsmith_native_results(
         "metric_id": first_metric.get("metric_id"),
         "srm_p_value": payload.get("srm_p_value"),
         "variants": first_metric.get("variants") or {},
+        "inference": first_metric.get("inference") or {},
         "note": "Flagsmith native metrics complement ReleaseGuard Bayesian posteriors; neither replaces the other.",
+    }
+
+
+def reconcile_native_and_local_results(
+    analysis: BayesianAnalysisResult,
+    native_summary: Mapping[str, Any] | None,
+    *,
+    control_variation: str,
+    treatment_variation: str,
+) -> dict[str, Any]:
+    """Compare Flagsmith native results against ReleaseGuard local Beta-Binomial posteriors."""
+    if not native_summary or not native_summary.get("available"):
+        return {
+            "status": "pending",
+            "agreed": None,
+            "detail": "Flagsmith native results unavailable or not yet refreshed.",
+        }
+
+    variants = native_summary.get("variants") or {}
+    inference = native_summary.get("inference") or {}
+    if not variants:
+        return {
+            "status": "pending",
+            "agreed": None,
+            "detail": "Flagsmith native variant counts are empty (awaiting event flush/refresh).",
+        }
+
+    ctrl_data = variants.get(control_variation) or {}
+    trt_data = variants.get(treatment_variation) or {}
+    trt_inf = inference.get(treatment_variation) or {}
+
+    native_ctw_raw = trt_inf.get("chance_to_win")
+    native_ctw = float(native_ctw_raw) if isinstance(native_ctw_raw, (int, float)) else None
+    local_p = float(analysis.comparison.prob_treatment_beats_control)
+
+    ctrl_n = int(ctrl_data.get("n") or 0)
+    trt_n = int(trt_data.get("n") or 0)
+    disagreement = False
+    detail = f"Aligned: local P(T>C)={local_p:.1%}"
+    if native_ctw is not None:
+        detail += f", Flagsmith chance_to_win={native_ctw:.1%}"
+        enough_samples = (
+            ctrl_n >= 30
+            and trt_n >= 30
+            and analysis.control.exposures >= 30
+            and analysis.treatment.exposures >= 30
+        )
+        if enough_samples:
+            opposite_direction = (local_p >= 0.55 and native_ctw <= 0.45) or (
+                local_p <= 0.45 and native_ctw >= 0.55
+            )
+            large_gap = abs(local_p - native_ctw) > 0.25
+            if opposite_direction or large_gap:
+                disagreement = True
+                detail = (
+                    f"Disagreement detected: local P(T>C)={local_p:.1%} vs "
+                    f"Flagsmith native chance_to_win={native_ctw:.1%} "
+                    f"(diff={abs(local_p - native_ctw):.1%}). Winner promotion blocked."
+                )
+
+    return {
+        "status": "disagreement" if disagreement else "aligned",
+        "agreed": not disagreement,
+        "local_prob_beats_control": round(local_p, 4),
+        "native_chance_to_win": round(native_ctw, 4) if native_ctw is not None else None,
+        "native_lift": trt_inf.get("lift"),
+        "native_ci_low": trt_inf.get("ci_low"),
+        "native_ci_high": trt_inf.get("ci_high"),
+        "control_n": ctrl_n,
+        "control_sum": ctrl_data.get("sum"),
+        "treatment_n": trt_n,
+        "treatment_sum": trt_data.get("sum"),
+        "detail": detail,
     }
 
 
@@ -623,6 +697,19 @@ def evaluate_experiment_readiness(
                 label="Flagsmith Native Refresh Freshness",
                 passed=False,
                 detail="Flagsmith native results are stale (>24h); refresh recommended.",
+            )
+        )
+    reconciliation = (native_summary or {}).get("reconciliation") if native_summary else None
+    if isinstance(reconciliation, Mapping) and reconciliation.get("status") == "disagreement":
+        checks.append(
+            ExperimentReadinessCheck(
+                key="flagsmith_native_reconciliation",
+                label="Flagsmith Native vs Local Reconciliation",
+                passed=False,
+                detail=str(
+                    reconciliation.get("detail")
+                    or "Flagsmith native and local Bayesian results disagree; winner promotion blocked."
+                ),
             )
         )
 

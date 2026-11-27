@@ -1258,6 +1258,16 @@ export async function runFlagsmithTestHarness(
   return data;
 }
 
+export async function refreshFlagsmithExperimentResults(
+  expId: string
+): Promise<Record<string, unknown>> {
+  const { data } = await requestJson<Record<string, unknown>>(
+    `/api/v1/experiments/${expId}/refresh-flagsmith-results`,
+    { method: "POST" }
+  );
+  return data;
+}
+
 export async function getExperimentAnalysis(expId: string): Promise<ExperimentAnalysis> {
   const { data } = await requestJson<ExperimentAnalysis>(`/api/v1/experiments/${expId}/analysis`);
   return data;

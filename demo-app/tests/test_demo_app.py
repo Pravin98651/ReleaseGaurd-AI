@@ -429,9 +429,9 @@ def test_recommendations_search_kill_switches_and_event_tracking() -> None:
         def track_exposure_event(self, identifier: str, feature_name: str, value: str):
             self.tracked.append(("exposure", f"{feature_name}:{value}"))
 
-        def track_event(self, identifier: str, event_name: str, **kwargs):
+        def track_event(self, identifier: str, event: str = "", **kwargs):
             del identifier, kwargs
-            self.tracked.append(("event", event_name))
+            self.tracked.append(("event", event))
 
         def flush_events(self):
             return None

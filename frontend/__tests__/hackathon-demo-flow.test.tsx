@@ -167,12 +167,12 @@ describe("Hackathon 5-Minute Demo Flow UI", () => {
     await waitFor(() => {
       expect(screen.getByText("Start an AI-powered release")).toBeInTheDocument();
       expect(screen.getByText("Demo Mode · NovaShop")).toBeInTheDocument();
+      expect(screen.getAllByText(/85 events/i).length).toBeGreaterThan(0);
     });
 
     expect(screen.getByText("Synthetic Data")).toBeInTheDocument();
     expect(screen.getByText("ENV: development only")).toBeInTheDocument();
     expect(screen.getByText("NEVER MUTATES PRODUCTION")).toBeInTheDocument();
-    expect(screen.getAllByText(/85 events/i).length).toBeGreaterThan(0);
 
     const objectiveInput = screen.getByLabelText(/Natural-Language Release Objective/i) as HTMLTextAreaElement;
     const templateBtn = screen.getByRole("button", { name: /Use NovaShop checkout template/i });

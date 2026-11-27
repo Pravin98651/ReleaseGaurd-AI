@@ -26,6 +26,7 @@ import {
   listFeatureFlags,
   planExperiment,
   promoteExperimentWinner,
+  refreshFlagsmithExperimentResults,
   stopExperiment,
 } from "@/lib/api";
 import type {
@@ -522,6 +523,11 @@ function ExperimentsInner() {
                       Tracked-Events Fallback
                     </span>
                   )}
+                  {Object.keys(selectedExp.traffic_allocation ?? {}).length > 2 && (
+                    <span className="rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] text-amber-200">
+                      3-Arm (Outside Main 2-Arm Demo)
+                    </span>
+                  )}
                   <span className="font-mono">
                     Control: {selectedExp.control_variation} (
                     {selectedExp.traffic_allocation?.[selectedExp.control_variation] ?? 50}
@@ -866,6 +872,107 @@ function ExperimentsInner() {
                           </div>
                         ))}
                       </div>
+                    </SectionCard>
+                  )}
+
+                  {/* Flagsmith Native Experiment Results & Reconciliation */}
+                  {analysis.flagsmith_native_summary && (
+                    <SectionCard
+                      title="Flagsmith Native Experiment Results & Reconciliation"
+                      subtitle="Live metrics from Flagsmith /results/ compared against ReleaseGuard local Beta-Binomial"
+                      actions={
+                        <div className="flex items-center gap-2">
+                          {analysis.flagsmith_native_summary.reconciliation && (
+                            <StatusBadge
+                              status={
+                                analysis.flagsmith_native_summary.reconciliation.status === "disagreement"
+                                  ? "failed"
+                                  : analysis.flagsmith_native_summary.reconciliation.status === "aligned"
+                                    ? "passed"
+                                    : "warning"
+                              }
+                              label={
+                                analysis.flagsmith_native_summary.reconciliation.status === "disagreement"
+                                  ? "Disagreement (Blocked)"
+                                  : analysis.flagsmith_native_summary.reconciliation.status === "aligned"
+                                    ? "Aligned"
+                                    : "Pending"
+                              }
+                            />
+                          )}
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={async () => {
+                              if (!selectedExp) return;
+                              setBusyAction("refresh_native");
+                              setError(null);
+                              try {
+                                await refreshFlagsmithExperimentResults(selectedExp.id);
+                                await loadEvaluation(selectedExp);
+                                setNotice("Refreshed Flagsmith native experiment results.");
+                              } catch (err) {
+                                setError(getErrorMessage(err));
+                              } finally {
+                                setBusyAction(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+                          >
+                            <RefreshCw className={cn("h-3.5 w-3.5", busyAction === "refresh_native" && "animate-spin")} />
+                            Refresh Native
+                          </button>
+                        </div>
+                      }
+                    >
+                      {analysis.flagsmith_native_summary.available &&
+                      analysis.flagsmith_native_summary.variants &&
+                      Object.keys(analysis.flagsmith_native_summary.variants).length > 0 ? (
+                        <div className="space-y-3 text-xs">
+                          <div className="grid gap-3 sm:grid-cols-3">
+                            {Object.entries(analysis.flagsmith_native_summary.variants).map(([vName, vStats]) => {
+                              const n = vStats?.n ?? 0;
+                              const s = vStats?.sum ?? 0;
+                              const rate = n > 0 ? (s / n) * 100 : 0;
+                              const inf = analysis.flagsmith_native_summary?.inference?.[vName];
+                              return (
+                                <div key={vName} className="rounded-lg border border-slate-800 bg-[#0d1119] p-3">
+                                  <div className="flex items-center justify-between text-slate-400">
+                                    <span className="font-mono font-semibold text-slate-200">{vName}</span>
+                                    {inf?.chance_to_win !== undefined && (
+                                      <span className="text-emerald-400 font-mono">
+                                        {(inf.chance_to_win * 100).toFixed(1)}% win
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="mt-1 font-mono text-sm font-semibold text-slate-100">
+                                    {s} / {n} ({rate.toFixed(2)}%)
+                                  </div>
+                                  {inf?.lift !== undefined && (
+                                    <div className="mt-1 font-mono text-[11px] text-slate-400">
+                                      Lift: {(inf.lift * 100).toFixed(1)}% · CI [{((inf.ci_low ?? 0) * 100).toFixed(1)}%, {((inf.ci_high ?? 0) * 100).toFixed(1)}%]
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                          {analysis.flagsmith_native_summary.reconciliation?.detail && (
+                            <div className="rounded-lg border border-slate-800 bg-[#0d1119] px-3 py-2 font-mono text-[11px] text-slate-300">
+                              {analysis.flagsmith_native_summary.reconciliation.detail}
+                              {analysis.flagsmith_native_summary.as_of && (
+                                <span className="ml-2 text-slate-500">
+                                  (as_of: {analysis.flagsmith_native_summary.as_of})
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="text-xs text-slate-400">
+                          {analysis.flagsmith_native_summary.note || "Flagsmith native results not yet populated."}
+                        </div>
+                      )}
                     </SectionCard>
                   )}
 

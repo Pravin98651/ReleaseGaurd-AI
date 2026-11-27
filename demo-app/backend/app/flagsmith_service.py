@@ -65,6 +65,7 @@ class FlagsmithService:
                 self._client = Flagsmith(
                     environment_key=settings.FLAGSMITH_SERVER_ENV_KEY.strip(),
                     api_url=settings.FLAGSMITH_EDGE_API_URL.strip(),
+                    enable_events=True,
                     request_timeout_seconds=5,
                     default_flag_handler=lambda _name: DefaultFlag(enabled=False, value="v1"),
                 )
@@ -249,7 +250,7 @@ class FlagsmithService:
         if not callable(fn):
             return False
         try:
-            kwargs: dict[str, Any] = {"identifier": user_id, "event_name": event_name}
+            kwargs: dict[str, Any] = {"event": event_name, "identifier": user_id}
             if value is not None:
                 kwargs["value"] = value
             if metadata:
