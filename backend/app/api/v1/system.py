@@ -811,3 +811,29 @@ async def get_system_scheduler_status(
             if j.enabled
         ][:10],
     }
+
+
+@system_v1_router.get("/governance")
+async def get_agent_governance_status(
+    _: AuthenticatedOperator,
+) -> dict[str, Any]:
+    """Return live Flagsmith fail-closed agent governance status."""
+    from app.integrations.flagsmith_links import build_environment_url, build_feature_url
+    from app.services.agent_governance import get_agent_governance_state
+
+    gov = await get_agent_governance_state()
+    flagsmith_url = (
+        build_feature_url(gov.project_id, gov.environment_key, gov.kill_switch_feature_id)
+        or build_environment_url(gov.project_id, gov.environment_key)
+    )
+    return {
+        "agent_enabled": gov.agent_enabled,
+        "halted": gov.halted,
+        "halted_reason": gov.halted_reason,
+        "category_b_requires_confirmation": gov.category_b_requires_confirmation,
+        "governance_mode": gov.governance_mode,
+        "source": gov.source,
+        "checked_at": gov.checked_at,
+        "flag_states": gov.flag_states,
+        "flagsmith_url": flagsmith_url,
+    }

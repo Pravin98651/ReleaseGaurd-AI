@@ -288,6 +288,23 @@ export async function getSystemHealth(): Promise<SystemHealth> {
   return data;
 }
 
+export interface AgentGovernanceStatus {
+  agent_enabled: boolean;
+  halted: boolean;
+  halted_reason?: string | null;
+  category_b_requires_confirmation: boolean;
+  governance_mode: string;
+  source: string;
+  checked_at: string;
+  flag_states?: Record<string, unknown>;
+  flagsmith_url?: string | null;
+}
+
+export async function getAgentGovernance(): Promise<AgentGovernanceStatus> {
+  const { data } = await requestJson<AgentGovernanceStatus>("/api/v1/governance");
+  return data;
+}
+
 export async function getDashboardSummary(): Promise<DashboardSummary> {
   const { data } = await requestJson<DashboardSummary>("/api/v1/dashboard/summary");
   return data;

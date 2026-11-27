@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     FLAGSMITH_API_URL: str = "https://api.flagsmith.com/api/v1"
     FLAGSMITH_EDGE_API_URL: str = "https://edge.api.flagsmith.com/api/v1"
     FLAGSMITH_UI_BASE_URL: str = "https://app.flagsmith.com"
+    FLAGSMITH_GOVERNANCE_CACHE_TTL_SECONDS: int = Field(default=8, ge=1, le=60)
+    FLAGSMITH_AGENT_GOVERNANCE_DISABLED: bool = False
     FLAGSMITH_ORG_TOKEN: str = ""
     FLAGSMITH_PROJECT_ID: str = ""
     FLAGSMITH_DEV_ENV_KEY: str = ""
@@ -109,6 +111,10 @@ class Settings(BaseSettings):
     def _validate_security_and_urls(self) -> Settings:
         env = self.APP_ENV.strip().lower()
         self.APP_ENV = env or "development"
+        if self.APP_ENV == "production" and self.FLAGSMITH_AGENT_GOVERNANCE_DISABLED:
+            raise ValueError(
+                "FLAGSMITH_AGENT_GOVERNANCE_DISABLED cannot be true when APP_ENV=production."
+            )
         self.FLAGSMITH_API_URL = self.FLAGSMITH_API_URL.rstrip("/")
         self.FLAGSMITH_EDGE_API_URL = self.FLAGSMITH_EDGE_API_URL.rstrip("/")
 

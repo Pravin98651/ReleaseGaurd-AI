@@ -68,6 +68,10 @@ class VerificationFailedError(PolicyError):
     """Raised when post-mutation readback fails target state invariants."""
 
 
+class AgentHaltedError(PolicyError):
+    """Raised when Flagsmith agent governance kill switch halts mutating actions."""
+
+
 # ------------------------------------------------------------------------------
 # Policy Classification Tables
 # ------------------------------------------------------------------------------
@@ -404,11 +408,66 @@ class PolicyEngine:
         if category == PolicyCategory.C:
             return PolicyCategory.C, True
 
+        from app.services.agent_governance import get_agent_governance_state
+
+        gov = await get_agent_governance_state()
         if category_b_requires_confirmation is None:
             ws = await cls.get_workspace_settings(session)
             category_b_requires_confirmation = bool(ws.category_b_requires_confirmation)
+        # Tighten-only: Flagsmith can turn Category B confirmation ON, never OFF.
+        effective_confirm = bool(category_b_requires_confirmation) or bool(
+            gov.category_b_requires_confirmation
+        )
+        return PolicyCategory.B, effective_confirm
 
-        return PolicyCategory.B, bool(category_b_requires_confirmation)
+    @classmethod
+    async def assert_agent_governance_allows_mutation(
+        cls,
+        session: AsyncSession,
+        *,
+        action_type: str,
+        actor_id: str | None = None,
+        resource_type: str = "system",
+        resource_id: str | None = None,
+        environment_name: str | None = None,
+        flagsmith_client: Any = None,
+    ) -> None:
+        """Fail-closed check: block Category B/C mutations when Flagsmith kill switch is off or unreachable."""
+        from app.services.agent_governance import get_agent_governance_state
+
+        gov = await get_agent_governance_state(flagsmith_client=flagsmith_client)
+        if not gov.halted:
+            return
+
+        cat = classify_action(action_type, environment_name=environment_name)
+        await cls.record_audit_log(
+            session,
+            actor_type=ActorType.USER if actor_id else ActorType.SYSTEM,
+            actor_id=actor_id,
+            policy_category=cat if cat != PolicyCategory.A else PolicyCategory.B,
+            event_action="agent_governance.mutation_blocked",
+            resource_type=resource_type,
+            resource_id=resource_id,
+            environment_name=environment_name,
+            status=AuditStatus.BLOCKED,
+            details={
+                "action_type": action_type,
+                "reason": gov.halted_reason,
+                "flag_state": gov.flag_states,
+                "source": gov.source,
+                "checked_at": gov.checked_at,
+            },
+        )
+        await session.commit()
+        raise AgentHaltedError(
+            gov.halted_reason or "Agent halted by Flagsmith governance kill switch.",
+            details={
+                "action_type": action_type,
+                "governance_mode": gov.governance_mode,
+                "flag_states": gov.flag_states,
+                "checked_at": gov.checked_at,
+            },
+        )
 
     @classmethod
     async def create_approval(
@@ -437,6 +496,15 @@ class PolicyEngine:
             raise PolicyViolationError(
                 f"Cannot create approval for Category {category.value} action '{action_type}'."
             )
+
+        await cls.assert_agent_governance_allows_mutation(
+            session,
+            action_type=action_type,
+            actor_id=str(requested_by_id) if requested_by_id else None,
+            resource_type=target_resource_type,
+            resource_id=str(target_resource_id),
+            environment_name=environment_name,
+        )
 
         approval_cat = (
             ApprovalCategory.C if category == PolicyCategory.C else ApprovalCategory.B
@@ -582,6 +650,15 @@ class PolicyEngine:
         approval = await session.get(Approval, approval_id)
         if approval is None:
             raise ApprovalNotFoundError(f"Approval {approval_id} not found.")
+
+        await cls.assert_agent_governance_allows_mutation(
+            session,
+            action_type=approval.action_type,
+            actor_id=str(decided_by_id) if decided_by_id else None,
+            resource_type=approval.target_resource_type,
+            resource_id=approval.target_resource_id,
+            environment_name=approval.environment_name,
+        )
 
         policy_cat = PolicyCategory(approval.policy_category.value)
 

@@ -1,12 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { getAuthStatus, getSystemHealth, listApprovals } from "@/lib/api";
+import {
+  type AgentGovernanceStatus,
+  getAgentGovernance,
+  getAuthStatus,
+  getSystemHealth,
+  listApprovals,
+} from "@/lib/api";
 import type { AuthStatus, SystemHealth } from "@/types/releaseguard";
 
 export interface ControlPlaneStatus {
   health: SystemHealth | null;
   authStatus: AuthStatus | null;
+  governance: AgentGovernanceStatus | null;
   backendReachable: boolean;
   pendingApprovalsCount: number;
   lastCheckedAt: string | null;
@@ -22,19 +29,22 @@ export function triggerControlPlaneRefresh() {
 export function useControlPlaneStatus(): ControlPlaneStatus {
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
+  const [governance, setGovernance] = useState<AgentGovernanceStatus | null>(null);
   const [backendReachable, setBackendReachable] = useState(false);
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      const [h, auth, approvals] = await Promise.all([
+      const [h, auth, approvals, gov] = await Promise.all([
         getSystemHealth(),
         getAuthStatus().catch(() => null),
         listApprovals({ status: "pending", limit: 1 }).catch(() => null),
+        getAgentGovernance().catch(() => null),
       ]);
       setHealth(h);
       setAuthStatus(auth);
+      setGovernance(gov);
       setBackendReachable(true);
       if (approvals) {
         setPendingApprovalsCount(approvals.total ?? approvals.items.length);
@@ -77,6 +87,7 @@ export function useControlPlaneStatus(): ControlPlaneStatus {
   return {
     health,
     authStatus,
+    governance,
     backendReachable,
     pendingApprovalsCount,
     lastCheckedAt,

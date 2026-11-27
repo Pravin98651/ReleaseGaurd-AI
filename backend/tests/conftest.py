@@ -19,6 +19,7 @@ if str(BACKEND_DIR) not in sys.path:
 os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("USE_SQLITE_FALLBACK", "true")
 os.environ.setdefault("REQUIRE_AUTH", "false")
+os.environ.setdefault("FLAGSMITH_AGENT_GOVERNANCE_DISABLED", "true")
 
 from app.core.database import create_async_engine_from_settings
 from app.models import Base

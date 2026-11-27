@@ -124,6 +124,7 @@ ReleaseGuard AI runs inside `ReleaseGuardSupervisor` ([`backend/app/agents/super
   - `flag_agent` ([`flag_agent.py`](backend/app/agents/specialists/flag_agent.py)): Provisions flags, runs Flag Health scans, and executes approved retirements.
   - `experiment_agent` ([`experiment_agent.py`](backend/app/agents/specialists/experiment_agent.py)): Evaluates Bayesian posteriors, guardrails, and winner promotion requests.
 - **Pydantic v2 + `PolicyEngine` Gate** ([`policy_engine.py`](backend/app/services/policy_engine.py)):
+  - **Fail-Closed Flagsmith Agent Governance**: `releaseguard_agent_enabled` can halt all mutating Category B/C actions (`503 AGENT_HALTED`), and `category_b_requires_confirmation` can tighten confirmation. **Flagsmith can halt or tighten the agent but can never loosen the policy engine** (`Category C`, `FORBIDDEN`, non-self-approval, and drift checks cannot be disabled by any flag).
   - `FORBIDDEN`: `github.merge_pr`, `github.force_push`, `github.push_main` — permanently blocked (`403`).
   - `Category A`: Read/analyze operations — auto-executed and audited.
   - `Category B`: Non-production updates & Draft PRs (`draft=True`).

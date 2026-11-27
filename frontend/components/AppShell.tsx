@@ -42,6 +42,7 @@ import { useControlPlaneStatus } from "@/hooks/use-control-plane-status";
 import { AuthGate } from "@/components/AuthGate";
 import { NotificationBell } from "@/components/NotificationBell";
 import { DEMO_PATH_STEPS, DemoPathBar, isDemoStepActive } from "@/components/DemoPathBar";
+import { OpenInFlagsmithLink } from "@/components/OpenInFlagsmithLink";
 
 interface NavItem {
   href: string;
@@ -143,7 +144,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const toggleTheme = () => {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   };
-  const { health, authStatus, backendReachable, pendingApprovalsCount, refresh } =
+  const { health, authStatus, governance, backendReachable, pendingApprovalsCount, refresh } =
     useControlPlaneStatus();
 
   const activeUser = authStatus?.user;
@@ -456,6 +457,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
           <AuthGate authStatus={authStatus} onAuthenticated={refresh}>
+            {governance?.halted && (
+              <div
+                role="alert"
+                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/50 bg-rose-500/15 px-4 py-3 text-xs text-rose-100"
+              >
+                <div className="space-y-0.5">
+                  <div className="font-semibold uppercase tracking-wider text-rose-200">
+                    Agent Halted by Flagsmith Governance (Fail-Closed)
+                  </div>
+                  <div className="text-rose-100/90">
+                    {governance.halted_reason ||
+                      "Mutating actions (Category B/C) are blocked while releaseguard_agent_enabled is off or Flagsmith is unreachable. Read-only Category A analysis remains active in agent-halted mode."}
+                  </div>
+                </div>
+                <OpenInFlagsmithLink
+                  href={governance.flagsmith_url}
+                  label="Open Kill Switch in Flagsmith"
+                />
+              </div>
+            )}
             <DemoPathBar pendingApprovalsCount={pendingApprovalsCount} />
             {children}
           </AuthGate>

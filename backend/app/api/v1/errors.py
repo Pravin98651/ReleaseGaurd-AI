@@ -18,6 +18,7 @@ from app.integrations.flagsmith_client import FlagsmithAPIError
 from app.integrations.github_client import GitHubAPIError
 from app.services.policy_engine import (
     ActionHashMismatchError,
+    AgentHaltedError,
     ApprovalConflictError,
     ApprovalExpiredError,
     ApprovalNotFoundError,
@@ -211,6 +212,18 @@ def register_exception_handlers(app: FastAPI) -> None:
             request,
             status_code=502,
             code="FLAGSMITH_VERIFICATION_FAILED",
+            message=exc.message,
+            details=exc.details,
+        )
+
+    @app.exception_handler(AgentHaltedError)
+    async def handle_agent_halted(
+        request: Request, exc: AgentHaltedError
+    ) -> JSONResponse:
+        return _error_response(
+            request,
+            status_code=503,
+            code="AGENT_HALTED",
             message=exc.message,
             details=exc.details,
         )

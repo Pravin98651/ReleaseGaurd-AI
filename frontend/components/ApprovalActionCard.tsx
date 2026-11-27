@@ -12,7 +12,10 @@ import {
   buildFlagsmithExperimentUrl,
   buildFlagsmithFeatureUrl,
 } from "@/lib/flagsmith-links";
-import { triggerControlPlaneRefresh } from "@/hooks/use-control-plane-status";
+import {
+  triggerControlPlaneRefresh,
+  useControlPlaneStatus,
+} from "@/hooks/use-control-plane-status";
 
 function formatRemaining(ms: number): string {
   if (ms <= 0) return "Expired";
@@ -38,6 +41,7 @@ export function ApprovalActionCard({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [nowMs, setNowMs] = useState<number | null>(null);
+  const { governance } = useControlPlaneStatus();
 
   useEffect(() => {
     const syncTimer = setTimeout(() => setNowMs(Date.now()), 0);
@@ -140,6 +144,11 @@ export function ApprovalActionCard({
             })()}
           </div>
           <h3 className="text-sm font-semibold text-slate-100">{approval.title}</h3>
+          {governance?.halted && isPending && (
+            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-200">
+              Execution blocked: {governance.halted_reason || "Agent halted by Flagsmith kill switch."}
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400">
             <span className="font-mono text-slate-300">{approval.action_type}</span>
             <span>
