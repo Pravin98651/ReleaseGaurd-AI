@@ -13,7 +13,7 @@ describe("Agent Governance Halted Banner", () => {
       "fetch",
       vi.fn(async (url: RequestInfo | URL) => {
         const s = String(url);
-        if (s.includes("/api/v1/governance")) {
+        if (s.includes("/api/v1/system/governance")) {
           return new Response(
             JSON.stringify({
               agent_enabled: false,

@@ -301,7 +301,7 @@ export interface AgentGovernanceStatus {
 }
 
 export async function getAgentGovernance(): Promise<AgentGovernanceStatus> {
-  const { data } = await requestJson<AgentGovernanceStatus>("/api/v1/governance");
+  const { data } = await requestJson<AgentGovernanceStatus>("/api/v1/system/governance");
   return data;
 }
 
@@ -338,7 +338,7 @@ export async function getFlagsmithObservability(
   probeMcp = false
 ): Promise<FlagsmithObservability> {
   const { data } = await requestJson<FlagsmithObservability>(
-    `/api/v1/integrations/flagsmith/observability?probe_mcp=${probeMcp}`
+    `/api/v1/system/integrations/flagsmith/observability?probe_mcp=${probeMcp}`
   );
   return data;
 }
