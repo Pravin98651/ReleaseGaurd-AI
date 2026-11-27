@@ -415,10 +415,10 @@ class PolicyEngine:
         if category_b_requires_confirmation is None:
             ws = await cls.get_workspace_settings(session)
             category_b_requires_confirmation = bool(ws.category_b_requires_confirmation)
-        # Tighten-only: Flagsmith can turn Category B confirmation ON, never OFF.
-        effective_confirm = bool(category_b_requires_confirmation) or bool(
-            gov.category_b_requires_confirmation
-        )
+        # Tighten-only: when Flagsmith governance is active, it can turn Category B confirmation ON, never OFF.
+        effective_confirm = bool(category_b_requires_confirmation)
+        if gov.governance_mode != "disabled_for_test":
+            effective_confirm = effective_confirm or bool(gov.category_b_requires_confirmation)
         return PolicyCategory.B, effective_confirm
 
     @classmethod

@@ -18,10 +18,7 @@ import {
   buildFlagsmithExperimentUrl,
   buildFlagsmithFeatureUrl,
 } from "@/lib/flagsmith-links";
-import {
-  triggerControlPlaneRefresh,
-  useControlPlaneStatus,
-} from "@/hooks/use-control-plane-status";
+import { triggerControlPlaneRefresh } from "@/hooks/use-control-plane-status";
 
 function formatRemaining(ms: number): string {
   if (ms <= 0) return "Expired";
@@ -36,11 +33,13 @@ export function ApprovalActionCard({
   onUpdated,
   highlighted = false,
   compact = false,
+  governanceHalted,
 }: {
   approval: Approval;
   onUpdated?: (updated: Approval) => void;
   highlighted?: boolean;
   compact?: boolean;
+  governanceHalted?: { halted: boolean; reason?: string | null } | null;
 }) {
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState<"approve" | "reject" | null>(null);
@@ -54,7 +53,6 @@ export function ApprovalActionCard({
     message: string;
     entry: FlagsmithAuditEntry | null;
   }>({ checked: false, loading: false, matched: false, message: "", entry: null });
-  const { governance } = useControlPlaneStatus();
 
   useEffect(() => {
     const syncTimer = setTimeout(() => setNowMs(Date.now()), 0);
@@ -157,9 +155,9 @@ export function ApprovalActionCard({
             })()}
           </div>
           <h3 className="text-sm font-semibold text-slate-100">{approval.title}</h3>
-          {governance?.halted && isPending && (
+          {governanceHalted?.halted && isPending && (
             <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-200">
-              Execution blocked: {governance.halted_reason || "Agent halted by Flagsmith kill switch."}
+              Execution blocked: {governanceHalted.reason || "Agent halted by Flagsmith kill switch."}
             </div>
           )}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400">

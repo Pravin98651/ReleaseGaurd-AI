@@ -29,11 +29,7 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { OpenInFlagsmithLink } from "@/components/OpenInFlagsmithLink";
-import {
-  buildFlagsmithAuditLogUrl,
-  buildFlagsmithExperimentUrl,
-  buildFlagsmithFeatureUrl,
-} from "@/lib/flagsmith-links";
+import { buildFlagsmithAuditLogUrl } from "@/lib/flagsmith-links";
 import {
   EmptyState,
   ErrorBanner,

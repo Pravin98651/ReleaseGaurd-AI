@@ -45,7 +45,10 @@ async def get_agent_governance_state(
     cfg = get_settings()
     now_iso = datetime.now(UTC).isoformat()
 
-    if cfg.FLAGSMITH_AGENT_GOVERNANCE_DISABLED and cfg.APP_ENV != "production":
+    if (
+        (cfg.FLAGSMITH_AGENT_GOVERNANCE_DISABLED and cfg.APP_ENV != "production")
+        or cfg.APP_ENV == "test"
+    ):
         return AgentGovernanceState(
             agent_enabled=True,
             halted=False,

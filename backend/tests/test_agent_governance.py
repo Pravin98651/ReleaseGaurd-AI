@@ -34,6 +34,7 @@ async def test_governance_halted_when_kill_switch_off_and_audits(
     session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("FLAGSMITH_AGENT_GOVERNANCE_DISABLED", "false")
     monkeypatch.setenv("FLAGSMITH_DEV_ENV_KEY", "ser.dev_key")
     get_settings.cache_clear()
@@ -72,6 +73,7 @@ async def test_governance_halted_when_kill_switch_off_and_audits(
 async def test_governance_fail_closed_on_flagsmith_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("FLAGSMITH_AGENT_GOVERNANCE_DISABLED", "false")
     monkeypatch.setenv("FLAGSMITH_DEV_ENV_KEY", "ser.dev_key")
     get_settings.cache_clear()
@@ -91,6 +93,7 @@ async def test_governance_cache_ttl_and_tighten_only(
     session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("FLAGSMITH_AGENT_GOVERNANCE_DISABLED", "false")
     monkeypatch.setenv("FLAGSMITH_DEV_ENV_KEY", "ser.dev_key")
     monkeypatch.setenv("CATEGORY_B_REQUIRES_CONFIRMATION", "true")
