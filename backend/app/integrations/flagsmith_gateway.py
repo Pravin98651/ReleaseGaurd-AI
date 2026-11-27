@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.integrations.flagsmith_cli import FlagsmithCLIAdapter, resolve_flagsmith_profile
+from app.integrations.flagsmith_cli import (
+    FlagsmithCLIAdapter,
+    resolve_flagsmith_profile,
+)
 from app.integrations.flagsmith_client import FlagsmithClient
 from app.integrations.flagsmith_mcp import FlagsmithMCPManager
-from app.models import ActorType, AuditStatus, PolicyCategory
-from app.services.policy_engine import PolicyEngine, PolicyViolationError, PreconditionDriftError
+from app.models import ActorType, AuditStatus
+from app.services.policy_engine import (
+    PolicyEngine,
+    PolicyViolationError,
+    PreconditionDriftError,
+)
 
 TransportStrategy = Literal["rest", "cli", "mcp"]
 
@@ -18,7 +25,7 @@ TransportStrategy = Literal["rest", "cli", "mcp"]
 class FlagsmithGateway:
     """Unified gateway preserving REST as deterministic default while supporting CLI v2 and MCP."""
 
-    _executed_idempotency_keys: dict[str, dict[str, Any]] = {}
+    _executed_idempotency_keys: ClassVar[dict[str, dict[str, Any]]] = {}
 
     def __init__(
         self,

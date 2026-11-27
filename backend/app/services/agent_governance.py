@@ -136,7 +136,7 @@ async def get_agent_governance_state(
             project_id=proj_id or None,
             environment_key=env_key,
         )
-    except (FlagsmithAPIError, Exception) as exc:
+    except (FlagsmithAPIError, Exception) as exc:  # noqa: BLE001
         state = AgentGovernanceState(
             agent_enabled=False,
             halted=True,

@@ -10,7 +10,13 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.integrations.flagsmith_client import FlagsmithClient
-from app.models import ActorType, AuditStatus, FeatureFlag, FlagLifecycleStatus, PolicyCategory
+from app.models import (
+    ActorType,
+    AuditStatus,
+    FeatureFlag,
+    FlagLifecycleStatus,
+    PolicyCategory,
+)
 from app.services.policy_engine import PolicyEngine
 
 logger = logging.getLogger("releaseguard.flagsmith_writeback")

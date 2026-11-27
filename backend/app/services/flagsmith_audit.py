@@ -21,7 +21,7 @@ def _parse_iso(raw: str | None) -> datetime | None:
     if not raw or not isinstance(raw, str):
         return None
     try:
-        dt = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(raw.strip())
         return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
     except ValueError:
         return None
@@ -197,7 +197,9 @@ async def detect_out_of_band_flagsmith_changes(
 ) -> dict[str, Any]:
     """Polling fallback (no public webhook tunnel): flagsmith audit entries without matching ReleaseGuard actions."""
     from datetime import timedelta
+
     from sqlalchemy import select
+
     from app.models import AuditLog, FeatureFlag, NotificationCategory
     from app.services.notification_service import create_notification
 
