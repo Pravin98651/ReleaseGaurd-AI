@@ -187,6 +187,74 @@ async def export_audit_logs(
     )
 
 
+@audit_router.get("/audit-logs/flagsmith")
+async def list_flagsmith_audit_logs(
+    _: AuthenticatedOperator,
+    flag_id: Annotated[str | None, Query()] = None,
+    environment_key: Annotated[str | None, Query()] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> dict[str, Any]:
+    """Read-only proxy for Flagsmith audit logs with OBSERVED evidence labeling."""
+    from app.integrations.flagsmith_links import build_audit_log_url
+    from app.services.flagsmith_audit import fetch_flagsmith_audit_logs
+
+    cfg = get_settings()
+    res = await fetch_flagsmith_audit_logs(
+        flag_id=flag_id,
+        environment_key=environment_key,
+        page=page,
+        page_size=page_size,
+    )
+    res["flagsmith_url"] = build_audit_log_url(cfg.FLAGSMITH_PROJECT_ID or None)
+    return res
+
+
+@audit_router.get("/audit-logs/flagsmith/confirm")
+async def confirm_flagsmith_audit_entry(
+    _: AuthenticatedOperator,
+    feature_id: Annotated[str | None, Query()] = None,
+    flag_key: Annotated[str | None, Query()] = None,
+    environment_name: Annotated[str | None, Query()] = None,
+    around_iso: Annotated[str | None, Query()] = None,
+) -> dict[str, Any]:
+    """Match an executed ReleaseGuard approval against Flagsmith audit logs."""
+    from app.services.flagsmith_audit import (
+        fetch_flagsmith_audit_logs,
+        find_matching_flagsmith_audit_entry,
+    )
+
+    res = await fetch_flagsmith_audit_logs(flag_id=feature_id, page=1, page_size=50)
+    if not res.get("available"):
+        return {
+            "available": False,
+            "matched": False,
+            "entry": None,
+            "message": res.get("error") or "Flagsmith audit log unavailable.",
+            "source": "flagsmith",
+            "evidence_level": "OBSERVED",
+        }
+    match = find_matching_flagsmith_audit_entry(
+        res.get("items") or [],
+        feature_id=feature_id,
+        flag_key=flag_key,
+        environment_name=environment_name,
+        around_iso=around_iso,
+    )
+    return {
+        "available": True,
+        "matched": match is not None,
+        "entry": match,
+        "message": (
+            "Matched Flagsmith audit entry."
+            if match is not None
+            else "No matching Flagsmith audit entry found (Flagsmith Free plan retains 0 audit entries)."
+        ),
+        "source": "flagsmith",
+        "evidence_level": "OBSERVED",
+    }
+
+
 @audit_router.get("/rollout-history")
 async def list_rollout_history(
     session: DBSession,

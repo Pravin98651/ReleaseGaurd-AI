@@ -3,7 +3,13 @@
 import React, { useEffect, useState } from "react";
 import { Check, Clock, Copy, Fingerprint, XCircle } from "lucide-react";
 import type { Approval } from "@/types/releaseguard";
-import { approveAction, getErrorMessage, rejectAction } from "@/lib/api";
+import {
+  approveAction,
+  confirmFlagsmithAuditEntry,
+  type FlagsmithAuditEntry,
+  getErrorMessage,
+  rejectAction,
+} from "@/lib/api";
 import { cn, formatTimestamp, truncateHash } from "@/lib/utils";
 import { PolicyGateBadge } from "@/components/PolicyGateBadge";
 import { EnvironmentBadge, StatusBadge } from "@/components/StatusBadges";
@@ -41,6 +47,13 @@ export function ApprovalActionCard({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [nowMs, setNowMs] = useState<number | null>(null);
+  const [fsConfirm, setFsConfirm] = useState<{
+    checked: boolean;
+    loading: boolean;
+    matched: boolean;
+    message: string;
+    entry: FlagsmithAuditEntry | null;
+  }>({ checked: false, loading: false, matched: false, message: "", entry: null });
   const { governance } = useControlPlaneStatus();
 
   useEffect(() => {
@@ -240,6 +253,59 @@ export function ApprovalActionCard({
             {JSON.stringify(approval.execution_result, null, 2)}
           </pre>
         </details>
+      )}
+
+      {approval.status === "executed" && (
+        <div className="rounded-lg border border-slate-800 bg-[#0b0f17] p-3 text-xs space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-slate-300">Flagsmith Confirms (Audit Log)</span>
+            <button
+              type="button"
+              disabled={fsConfirm.loading}
+              onClick={async () => {
+                setFsConfirm((prev) => ({ ...prev, loading: true }));
+                try {
+                  const payload = (approval.action_payload ?? {}) as Record<string, unknown>;
+                  const res = await confirmFlagsmithAuditEntry({
+                    feature_id: (payload.flagsmith_feature_id ?? payload.feature_id) as string | number | undefined,
+                    flag_key: (payload.flag_key ?? approval.target_resource_id) as string | undefined,
+                    environment_name: approval.environment_name ?? undefined,
+                    around_iso: approval.executed_at ?? approval.updated_at,
+                  });
+                  setFsConfirm({
+                    checked: true,
+                    loading: false,
+                    matched: res.matched,
+                    message: res.message,
+                    entry: res.entry,
+                  });
+                } catch (err) {
+                  setFsConfirm({
+                    checked: true,
+                    loading: false,
+                    matched: false,
+                    message: getErrorMessage(err),
+                    entry: null,
+                  });
+                }
+              }}
+              className="rounded border border-indigo-500/40 bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-50"
+            >
+              {fsConfirm.loading ? "Checking..." : fsConfirm.checked ? "Re-check Flagsmith" : "Verify in Flagsmith Audit"}
+            </button>
+          </div>
+          {fsConfirm.checked && (
+            <div className="text-[11px] text-slate-300">
+              {fsConfirm.matched && fsConfirm.entry ? (
+                <span className="text-emerald-300">
+                  OBSERVED (Flagsmith): {fsConfirm.entry.log} — {fsConfirm.entry.author_name}
+                </span>
+              ) : (
+                <span className="text-slate-400">{fsConfirm.message}</span>
+              )}
+            </div>
+          )}
+        </div>
       )}
 
       {approval.decision_comment && approval.status !== "pending" && (

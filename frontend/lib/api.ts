@@ -305,6 +305,67 @@ export async function getAgentGovernance(): Promise<AgentGovernanceStatus> {
   return data;
 }
 
+export interface FlagsmithAuditEntry {
+  id: number | string | null;
+  created_date: string | null;
+  log: string;
+  author_name: string;
+  environment_name?: string | null;
+  related_object_type?: string | null;
+  related_object_id?: number | string | null;
+  source: "flagsmith";
+  evidence_level: "OBSERVED";
+}
+
+export interface FlagsmithAuditResponse {
+  available: boolean;
+  error?: string | null;
+  items: FlagsmithAuditEntry[];
+  total: number;
+  page: number;
+  page_size: number;
+  has_next: boolean;
+  source: "flagsmith";
+  evidence_level: "OBSERVED";
+  flagsmith_url?: string | null;
+}
+
+export async function listFlagsmithAuditLogs(params?: {
+  flag_id?: string;
+  environment_key?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<FlagsmithAuditResponse> {
+  const qs = buildQuery(params);
+  const { data } = await requestJson<FlagsmithAuditResponse>(`/api/v1/audit-logs/flagsmith${qs}`);
+  return data;
+}
+
+export async function confirmFlagsmithAuditEntry(params: {
+  feature_id?: string | number;
+  flag_key?: string;
+  environment_name?: string;
+  around_iso?: string;
+}): Promise<{
+  available: boolean;
+  matched: boolean;
+  entry: FlagsmithAuditEntry | null;
+  message: string;
+  source: "flagsmith";
+  evidence_level: "OBSERVED";
+}> {
+  const qs = buildQuery(params);
+  const { data } = await requestJson<{
+    available: boolean;
+    matched: boolean;
+    entry: FlagsmithAuditEntry | null;
+    message: string;
+    source: "flagsmith";
+    evidence_level: "OBSERVED";
+  }>(`/api/v1/audit-logs/flagsmith/confirm${qs}`);
+  return data;
+}
+
 export async function getDashboardSummary(): Promise<DashboardSummary> {
   const { data } = await requestJson<DashboardSummary>("/api/v1/dashboard/summary");
   return data;

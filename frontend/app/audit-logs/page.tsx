@@ -3,9 +3,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Download, RefreshCw, Rocket, ScrollText } from "lucide-react";
 import {
+  type FlagsmithAuditEntry,
   getAuditLogsExportUrl,
   getErrorMessage,
   listAuditLogs,
+  listFlagsmithAuditLogs,
   listRolloutHistory,
 } from "@/lib/api";
 import type { AuditLogEntry, RolloutHistoryEntry } from "@/types/releaseguard";
@@ -19,9 +21,11 @@ import {
 } from "@/components/ui/StatePrimitives";
 import { PolicyGateBadge } from "@/components/PolicyGateBadge";
 import { EnvironmentBadge, StatusBadge } from "@/components/StatusBadges";
+import { EvidenceBadge } from "@/components/EvidenceBadge";
+import { OpenInFlagsmithLink } from "@/components/OpenInFlagsmithLink";
 
 export default function AuditLogsPage() {
-  const [tab, setTab] = useState<"audit" | "rollouts">("audit");
+  const [tab, setTab] = useState<"audit" | "rollouts" | "flagsmith">("audit");
 
   // Audit filters
   const [policyCategory, setPolicyCategory] = useState("");
@@ -36,6 +40,10 @@ export default function AuditLogsPage() {
 
   const [audits, setAudits] = useState<AuditLogEntry[]>([]);
   const [rollouts, setRollouts] = useState<RolloutHistoryEntry[]>([]);
+  const [fsAudits, setFsAudits] = useState<FlagsmithAuditEntry[]>([]);
+  const [fsAvailable, setFsAvailable] = useState(true);
+  const [fsError, setFsError] = useState<string | null>(null);
+  const [fsUrl, setFsUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,12 +62,18 @@ export default function AuditLogsPage() {
           limit: 100,
         });
         setAudits(res.items);
-      } else {
+      } else if (tab === "rollouts") {
         const res = await listRolloutHistory({
           environment_name: rolloutEnv.trim() || undefined,
           limit: 100,
         });
         setRollouts(res.items);
+      } else {
+        const res = await listFlagsmithAuditLogs({ page: 1, page_size: 25 });
+        setFsAudits(res.items);
+        setFsAvailable(res.available);
+        setFsError(res.error ?? null);
+        setFsUrl(res.flagsmith_url ?? null);
       }
     } catch (err) {
       setError(getErrorMessage(err));
@@ -171,7 +185,70 @@ export default function AuditLogsPage() {
           <Rocket className="h-3.5 w-3.5" />
           Rollout History ({rollouts.length})
         </button>
+        <button
+          type="button"
+          onClick={() => setTab("flagsmith")}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors",
+            tab === "flagsmith"
+              ? "bg-indigo-500/20 text-indigo-200 border border-indigo-500/40"
+              : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
+          )}
+        >
+          <ScrollText className="h-3.5 w-3.5" />
+          Flagsmith Audit Log ({fsAudits.length})
+        </button>
       </div>
+
+      {tab === "flagsmith" && (
+        <SectionCard
+          title="Flagsmith Audit Log"
+          subtitle="Observed directly from Flagsmith Management API (/api/v1/audit/)"
+          actions={
+            <div className="flex items-center gap-2">
+              <EvidenceBadge evidenceClass="OBSERVED" label="Flagsmith" />
+              <OpenInFlagsmithLink href={fsUrl} label="Open in Flagsmith" />
+            </div>
+          }
+        >
+          {loading ? (
+            <LoadingSkeleton rows={3} />
+          ) : !fsAvailable ? (
+            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+              {fsError || "Flagsmith audit log unavailable."}
+            </div>
+          ) : fsAudits.length === 0 ? (
+            <EmptyState
+              title="No Flagsmith audit entries returned"
+              description="Flagsmith returned 0 retained audit entries for this project (Flagsmith Free plans do not retain audit log history)."
+            />
+          ) : (
+            <div className="space-y-2 text-xs">
+              {fsAudits.map((entry, idx) => (
+                <div
+                  key={String(entry.id ?? idx)}
+                  className="rounded-lg border border-slate-800 bg-[#0d1119] p-3 flex flex-wrap items-center justify-between gap-2"
+                >
+                  <div>
+                    <div className="font-medium text-slate-100">{entry.log}</div>
+                    <div className="mt-1 font-mono text-[11px] text-slate-400">
+                      Author: {entry.author_name}
+                      {entry.environment_name ? ` · Env: ${entry.environment_name}` : ""}
+                      {entry.related_object_type ? ` · ${entry.related_object_type}#${entry.related_object_id ?? ""}` : ""}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <EvidenceBadge evidenceClass="OBSERVED" label="Flagsmith" />
+                    <span className="font-mono text-[11px] text-slate-400">
+                      {entry.created_date ? formatTimestamp(entry.created_date) : ""}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </SectionCard>
+      )}
 
       {tab === "audit" ? (
         <>
