@@ -184,6 +184,8 @@ async def create_rollout(
             release_id=body.release_id,
             experiment_id=body.experiment_id,
             stage_percentages=body.stage_percentages,
+            include_stage_0_segment=body.include_stage_0_segment,
+            stage_0_segment_name=body.stage_0_segment_name,
             primary_metric_key=body.primary_metric_key,
             observation_config=body.observation_config,
             guardrails_spec=body.guardrails,

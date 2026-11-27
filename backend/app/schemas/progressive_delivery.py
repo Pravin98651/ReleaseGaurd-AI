@@ -194,6 +194,8 @@ class ProgressiveRolloutCreateRequest(BaseModel):
     release_id: uuid.UUID | None = None
     experiment_id: uuid.UUID | None = None
     stage_percentages: list[int] | None = None
+    include_stage_0_segment: bool = False
+    stage_0_segment_name: str = Field(default="rg_internal_testers", max_length=128)
     primary_metric_key: str = Field(default="checkout_completed", max_length=64)
     observation_config: dict[str, Any] | None = None
     guardrails: list[dict[str, Any]] | None = None

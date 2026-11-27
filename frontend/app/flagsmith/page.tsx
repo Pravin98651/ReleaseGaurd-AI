@@ -843,13 +843,26 @@ export default function FlagsmithHubPage() {
                   key={preset.segment_name}
                   className="rounded-lg border border-slate-800 bg-[#0d1119] p-3 space-y-1"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-semibold text-cyan-300">
-                      {preset.segment_name}
-                    </span>
-                    <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                      {preset.match_type ?? "ALL"}
-                    </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-semibold text-cyan-300">
+                        {preset.segment_name}
+                      </span>
+                      {preset.segment_name === "rg_internal_testers" && (
+                        <span className="rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                          Stage 0 Pre-Rollout
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <OpenInFlagsmithLink
+                        href={buildFlagsmithAuditLogUrl(data?.project_id)?.replace("/audit-log", "/segments")}
+                        label="Segments in Flagsmith"
+                      />
+                      <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                        {preset.match_type ?? "ALL"}
+                      </span>
+                    </div>
                   </div>
                   {preset.description && (
                     <p className="text-[11px] text-slate-400">{preset.description}</p>

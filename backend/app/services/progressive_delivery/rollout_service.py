@@ -158,6 +158,8 @@ class ProgressiveDeliveryService:
         release_id: uuid.UUID | None = None,
         experiment_id: uuid.UUID | None = None,
         stage_percentages: list[int] | None = None,
+        include_stage_0_segment: bool = False,
+        stage_0_segment_name: str = "rg_internal_testers",
         primary_metric_key: str = "checkout_completed",
         observation_config: dict[str, Any] | None = None,
         guardrails_spec: list[dict[str, Any]] | None = None,
@@ -223,7 +225,14 @@ class ProgressiveDeliveryService:
             environment=env_norm,
             status=ProgressiveRolloutStatus.DRAFT,
             primary_metric_key=primary_metric_key,
-            rollout_configuration={"stages": stages_pct},
+            rollout_configuration={
+                "stages": stages_pct,
+                "stage_0_segment": (
+                    {"enabled": True, "segment_name": stage_0_segment_name}
+                    if include_stage_0_segment
+                    else None
+                ),
+            },
             observation_configuration=obs_cfg,
             rollback_configuration={"target_percentage": 0, "disable_flag": True},
             created_by_id=actor_id,
@@ -234,6 +243,19 @@ class ProgressiveDeliveryService:
         min_obs_sec = int(obs_cfg.get("minimum_observation_minutes", 15)) * 60
         max_obs_sec = int(obs_cfg.get("maximum_observation_minutes", 60)) * 60
         min_samples = int(obs_cfg.get("minimum_sample_size", 100))
+
+        if include_stage_0_segment:
+            session.add(
+                ProgressiveRolloutStage(
+                    rollout_id=rollout.id,
+                    stage_number=0,
+                    target_percentage=0,
+                    status=ProgressiveStageStatus.PENDING,
+                    minimum_observation_seconds=min_obs_sec,
+                    maximum_observation_seconds=max_obs_sec,
+                    minimum_sample_size=min_samples,
+                )
+            )
 
         for idx, pct in enumerate(stages_pct, start=1):
             st = ProgressiveRolloutStage(
