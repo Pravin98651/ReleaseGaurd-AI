@@ -6,6 +6,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+ARG FLAGSMITH_CLI_VERSION=2.0.0
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl ca-certificates tar \
+    && ARCH="$(dpkg --print-architecture)" \
+    && curl -fsSL "https://github.com/Flagsmith/flagsmith-cli/releases/download/v${FLAGSMITH_CLI_VERSION}/flagsmith_${FLAGSMITH_CLI_VERSION}_linux_${ARCH}.tar.gz" -o /tmp/flagsmith.tar.gz \
+    && tar -xzf /tmp/flagsmith.tar.gz -C /usr/local/bin flagsmith \
+    && chmod 0755 /usr/local/bin/flagsmith \
+    && rm -rf /tmp/flagsmith.tar.gz /var/lib/apt/lists/* \
+    && flagsmith --version
+
 RUN addgroup --system --gid 1001 appgroup \
     && adduser --system --uid 1001 --ingroup appgroup appuser \
     && chown appuser:appgroup /app

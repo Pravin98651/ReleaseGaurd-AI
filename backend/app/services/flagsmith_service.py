@@ -295,46 +295,28 @@ def get_flag_safe_default(flag_key: str) -> tuple[bool, Any]:
 
 
 def detect_cli_capabilities() -> dict[str, Any]:
-    """Detect installed Flagsmith CLI binary cleanly without exposing credentials."""
-    bin_path = shutil.which("flagsmith")
+    """Detect installed Flagsmith CLI v2 binary cleanly without exposing credentials."""
+    from app.integrations.flagsmith_cli import FlagsmithCLIAdapter
+
+    info = FlagsmithCLIAdapter().inspect_config()
     npx_path = shutil.which("npx")
-    version_text: str | None = None
-    cli_available = False
-
-    if bin_path:
-        try:
-            proc = subprocess.run(
-                [bin_path, "--version"],
-                capture_output=True,
-                text=True,
-                timeout=4,
-                check=False,
-            )
-            if proc.returncode == 0:
-                version_text = proc.stdout.strip()
-                cli_available = True
-        except (OSError, subprocess.SubprocessError):
-            pass
-
     return {
-        "cli_binary_found": bool(bin_path),
-        "cli_version": version_text,
+        "cli_binary_found": info["cli_binary_found"],
+        "cli_version": info["cli_version"],
         "npx_available": bool(npx_path),
+        "deployment_mode": info["deployment_mode"],
+        "api_url": info["api_url"],
+        "auth_configured": info["auth_configured"],
         "supported_cli_commands": [
-            "flagsmith auth status",
-            "flagsmith project list",
-            "flagsmith environment list",
-            "flagsmith feature list -p <project_id> --json",
-            "flagsmith feature create <name> --type MULTIVARIATE",
-            "flagsmith evaluate -e <env_key> --sdk-api-url https://edge.api.flagsmith.com --json",
-            "flagsmith api <path> -X <method> --json",
+            "flagsmith --version",
+            "flagsmith api /projects/<project_id>/features/",
+            "flagsmith evaluate -e <env_key> --identity <id> --json",
         ],
         "auth_note": (
-            "Admin CLI (`feature`/`project`) requires a Flagsmith Master API Key (`FLAGSMITH_API_KEY`) "
-            "or `flagsmith login`; SDK `evaluate` uses the environment SDK key; ReleaseGuard backend Management API "
-            "operates cleanly with `FLAGSMITH_ORG_TOKEN`."
+            "CLI v2 uses FLAGSMITH_API_KEY (server-side org/master key) for `flagsmith api` and "
+            "the environment SDK key for `flagsmith evaluate`; secrets are never exposed."
         ),
-        "verified": cli_available or bool(npx_path),
+        "verified": bool(info["cli_available"]),
     }
 
 

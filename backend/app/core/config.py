@@ -7,7 +7,7 @@ import hashlib
 import logging
 import warnings
 from functools import lru_cache
-from typing import Any
+from typing import Any, Literal
 
 from cryptography.fernet import Fernet
 from pydantic import Field, model_validator
@@ -63,7 +63,8 @@ class Settings(BaseSettings):
     GITHUB_OAUTH_REDIRECT_URI: str = "http://localhost:3000/settings?github_callback=1"
     GITHUB_PAT: str = ""
 
-    # --- Flagsmith Integration (21-27) ---
+    # --- Flagsmith Integration (Cloud & Optional Self-Hosted) ---
+    FLAGSMITH_DEPLOYMENT_MODE: Literal["cloud", "self_hosted"] = "cloud"
     FLAGSMITH_API_URL: str = "https://api.flagsmith.com/api/v1"
     FLAGSMITH_EDGE_API_URL: str = "https://edge.api.flagsmith.com/api/v1"
     FLAGSMITH_UI_BASE_URL: str = "https://app.flagsmith.com"
@@ -74,6 +75,29 @@ class Settings(BaseSettings):
     FLAGSMITH_DEV_ENV_KEY: str = ""
     FLAGSMITH_STAGING_ENV_KEY: str = ""
     FLAGSMITH_PROD_ENV_KEY: str = ""
+
+    # --- Flagsmith CLI v2 ---
+    FLAGSMITH_CLI_BIN: str = "flagsmith"
+    FLAGSMITH_CLI_API_URL: str = ""
+    FLAGSMITH_CLI_TIMEOUT_SECONDS: int = Field(default=15, ge=2, le=120)
+    FLAGSMITH_CLI_MAX_OUTPUT_BYTES: int = Field(default=524288, ge=4096, le=5242880)
+
+    # --- Official Flagsmith MCP Server ---
+    FLAGSMITH_MCP_ENABLED: bool = True
+    FLAGSMITH_MCP_URL: str = "https://mcp.flagsmith.com"
+    FLAGSMITH_MCP_TIMEOUT_SECONDS: int = Field(default=15, ge=2, le=120)
+
+    # --- Optional Self-Hosted Flagsmith Overrides (isolated from Cloud) ---
+    FLAGSMITH_SELF_HOSTED_API_URL: str = ""
+    FLAGSMITH_SELF_HOSTED_EDGE_API_URL: str = ""
+    FLAGSMITH_SELF_HOSTED_UI_BASE_URL: str = ""
+    FLAGSMITH_SELF_HOSTED_MCP_URL: str = ""
+    FLAGSMITH_SELF_HOSTED_CLI_API_URL: str = ""
+    FLAGSMITH_SELF_HOSTED_ORG_TOKEN: str = ""
+    FLAGSMITH_SELF_HOSTED_PROJECT_ID: str = ""
+    FLAGSMITH_SELF_HOSTED_DEV_ENV_KEY: str = ""
+    FLAGSMITH_SELF_HOSTED_STAGING_ENV_KEY: str = ""
+    FLAGSMITH_SELF_HOSTED_PROD_ENV_KEY: str = ""
 
     # --- Policy Engine, Bayesian Analytics & Patch Validation (28-34) ---
     APPROVAL_TTL_SECONDS: int = Field(default=900, ge=60, le=86400)
