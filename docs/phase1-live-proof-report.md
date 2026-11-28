@@ -1,6 +1,14 @@
 # ReleaseGuard AI — Phase 1 Live Proof Report (3 Repeatable Runs)
 
-## Latest Run: Experiment `#506` (`new_payment_flow`, 2-Arm Main Demo)
+## Post-Hardening Re-Run Status (`2026-11-28`)
+- **Commit Baseline:** `55c5c2a` + Stage 2–7 hardening (`force_refresh=True` governance recheck, MCP fail-closed env check, unified gateway response, `phase1_live_proof.py` `Semaphore(8)` + retry)
+- **Observed Result:** Re-run against Experiment `#506` (`new_payment_flow`, `development`) completed GitHub PR sync, Scenario C (`INSUFFICIENT_DATA` -> `409 EXPERIMENT_NOT_READY`), and live Gemini `gemini-3.5-flash-lite` recommendation (`200 OK`), then failed during Scenario B high-volume Edge participant assignment (`_assign_live_flagsmith_participants`) with `FlagsmithAPIError: Flagsmith network error: httpx.ConnectTimeout` against `edge.api.flagsmith.com`.
+- **Cleanup Verified:** `OPEN_GITHUB_PRS: 0` on `Pravin98651/ReleaseGaurd-AI`.
+- **Re-Run Command:** `backend\.venv\Scripts\python.exe backend\scripts\phase1_live_proof.py --environment development --runs 3 --exp-id 506 --flag-key new_payment_flow`
+
+---
+
+## Latest Completed 3/3 Run: Experiment `#506` (`new_payment_flow`, 2-Arm Main Demo)
 
 **Executed At:** `2026-11-27T09:35:51.537318+00:00`  
 **Environment Scope:** `development` ONLY (Flagsmith Project `#56055`, Development `#120019` — Production `#120020` and GitHub `main` strictly untouched)  

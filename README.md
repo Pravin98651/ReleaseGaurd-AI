@@ -15,7 +15,7 @@
 ReleaseGuard AI closes the gap between **GitHub Pull Requests**, **Flagsmith Feature Flags & Experiments**, **Deterministic Bayesian Release Decisioning**, **Human-in-the-Loop Policy Governance**, **Progressive Delivery**, and **Automated Flag Cleanup**.
 
 > Built for the **WeMakeDevs Flagsmith Hackathon — Track 02 (AI Agents and Feature Flags)**.  
-> **3-Minute Demo Script:** [`docs/HACKATHON_VIDEO_SCRIPT.md`](docs/HACKATHON_VIDEO_SCRIPT.md) *(Demo video recording follows this exact walkthrough)*
+> **Demo Video:** *Pending recording/upload — insert final URL here (`<DEMO_VIDEO_URL>`)* · **3-Minute Script & Checklist:** [`docs/HACKATHON_VIDEO_SCRIPT.md`](docs/HACKATHON_VIDEO_SCRIPT.md)
 
 </div>
 
@@ -36,7 +36,7 @@ ReleaseGuard AI closes the gap between **GitHub Pull Requests**, **Flagsmith Fea
 - [9. Architecture](#9-architecture)
 - [10. Quick Start](#10-quick-start)
 - [11. Verification and Evidence](#11-verification-and-evidence)
-- [12. Beyond the Core Demo](#12-beyond-the-core-demo)
+- [12. Core vs. Extended Map](#12-core-vs-extended-map)
 
 ---
 
@@ -99,25 +99,34 @@ Follow the 6-screen `DemoPathBar` (`frontend/components/DemoPathBar.tsx`) or the
 | **Safety & Governance** | Executes flag/experiment state changes when authorized via Management API. | Enforces `PolicyEngine` (A/B/C/FORBIDDEN), non-self-approval, drift detection (`409`), and fail-closed agent kill switch. |
 | **Code & Cleanup** | Archives retired flags once safe. | Analyzes GitHub PRs (7-dim risk), generates AST/TSX Cleanup Draft PRs (`draft=True`), and blocks archival (`409`) while code references exist. |
 
-Every Flagsmith capability listed below is implemented in source code and verified against **Flagsmith Cloud Project `#56055`** (`Development #120019`, `Staging #120029`, `Production #120020`):
+Below is the honest verification status of each Flagsmith capability against **Flagsmith Cloud Project `#56055`** (`Development #120019`, `Staging #120029`, `Production #120020`). For full evidence and limitations, see [`docs/INTEGRATION_VERIFICATION_MATRIX.md`](docs/INTEGRATION_VERIFICATION_MATRIX.md):
 
-| Capability | Implementation Details | Source Path |
-|---|---|---|
-| **Feature Flags (`STANDARD` & Kill Switches)** | 10 catalog flags (`checkout_v2`, kill switches, capability flags) synced with explicit per-flag safe fallbacks. | [`backend/app/services/flagsmith_service.py`](backend/app/services/flagsmith_service.py), [`demo-app/backend/app/features.py`](demo-app/backend/app/features.py) |
-| **Multivariate Flags** | `checkout_experience_v2` (`#304842`), `recommendation_engine_v2` (`#304844`), `smart_product_search` (`#304845`), `new_payment_flow` (`#304846`) with `multivariate_feature_state_values` ID preservation. | [`backend/app/integrations/flagsmith_client.py`](backend/app/integrations/flagsmith_client.py) |
-| **Environment Management (v1 + v2 Versioning)** | Inspects `use_v2_feature_versioning` per environment, creates draft versions, publishes `live_from`, and protects `production` behind `Category C` approval. | [`backend/app/integrations/flagsmith_client.py`](backend/app/integrations/flagsmith_client.py), [`backend/app/services/policy_engine.py`](backend/app/services/policy_engine.py) |
-| **Identity Targeting & Segments** | Trait segments (`rg_internal_testers`, `rg_qa_and_beta`, `rg_returning_enterprise`) + Identity Variation Explainer (`POST /identities/`). | [`backend/app/api/v1/flagsmith_hub.py`](backend/app/api/v1/flagsmith_hub.py) |
-| **Edge Evaluation** | Live Flagsmith Edge API (`https://edge.api.flagsmith.com/api/v1/`) + Flagsmith JS & Python SDKs in NovaShop. | [`demo-app/backend/app/flagsmith_service.py`](demo-app/backend/app/flagsmith_service.py), [`demo-app/frontend/`](demo-app/frontend/) |
-| **Experiment Configuration & Native Results** | Creates/starts/stops Flagsmith native experiments (`#506` main 2-arm demo on `payment_completed`; `#503`–`#505` extended), polls `/results/` & `/results/refresh/`, and reconciles native `chance_to_win` with local Beta-Binomial posteriors. | [`backend/app/agents/tools/experiment_tools.py`](backend/app/agents/tools/experiment_tools.py), [`backend/app/analytics/recommendations.py`](backend/app/analytics/recommendations.py) |
-| **Event Tracking & Ingestion** | NovaShop instantiates `Flagsmith(..., enable_events=True)` to emit `track_exposure_event` + `track_event(event=...)` + `flush_events()` (`HTTP 202` to `events.api.flagsmith.com`) alongside telemetry batches to `/api/v1/events/ingest`. | [`demo-app/backend/app/flagsmith_service.py`](demo-app/backend/app/flagsmith_service.py), [`backend/app/api/v1/events.py`](backend/app/api/v1/events.py) |
-| **Management API & Live State Verification** | Fernet-encrypted `FLAGSMITH_ORG_TOKEN` client + post-mutation `verify_live_state()` readback + drift checks (`409 PreconditionDriftError`). | [`backend/app/agents/approval_executor.py`](backend/app/agents/approval_executor.py) |
-| **Fail-Closed Agent Governance** | `releaseguard_agent_enabled` (kill switch) + `category_b_requires_confirmation` (tighten-only) read via 8s TTL cache; blocks Category B/C mutations (`503 AGENT_HALTED`) if off or unreachable. | [`backend/app/services/agent_governance.py`](backend/app/services/agent_governance.py) |
-| **Lifecycle State Write-Back** | Idempotent `rg:*` project tags + delimited `--- ReleaseGuard ---` description block preserving human text. | [`backend/app/services/flagsmith_writeback.py`](backend/app/services/flagsmith_writeback.py) |
-| **Flagsmith Audit Log & Polling Drift** | Read-only `/api/v1/audit-logs/flagsmith` (`OBSERVED` badge), "Flagsmith confirms" approval check, and scheduled audit-log polling for out-of-band changes. | [`backend/app/services/flagsmith_audit.py`](backend/app/services/flagsmith_audit.py) |
-| **Stage 0 Segment Pre-Rollout** | Optional `include_stage_0_segment` (`rg_internal_testers`) pre-stage before percentage rollout (`1% -> 100%`). | [`backend/app/services/progressive_delivery/rollout_service.py`](backend/app/services/progressive_delivery/rollout_service.py) |
-| **Flagsmith CLI v2 (`v2.0.0`)** | Pinned `flagsmith` v2.0.0 Go binary in `backend/Dockerfile` + typed `FlagsmithCLIAdapter` (`--json`, `shell=False`, timeout, secret redaction). | [`backend/app/integrations/flagsmith_cli.py`](backend/app/integrations/flagsmith_cli.py) |
-| **Official Flagsmith MCP Server** | Streamable HTTP (`https://mcp.flagsmith.com` or self-hosted) with `Api-Key` auth, 54 discovered tools, per-agent allowlists, and `PolicyEngine` gates. | [`backend/app/integrations/flagsmith_mcp.py`](backend/app/integrations/flagsmith_mcp.py) |
-| **Unified Gateway & Self-Hosted Mode** | `FlagsmithGateway` routes REST/CLI/MCP with idempotency deduplication; supports `cloud` and isolated `self_hosted` (`docker-compose.flagsmith-local.yml`). | [`backend/app/integrations/flagsmith_gateway.py`](backend/app/integrations/flagsmith_gateway.py), [`docker-compose.flagsmith-local.yml`](docker-compose.flagsmith-local.yml) |
+| Capability | Verification Status | Implementation Details | Source Path |
+|---|---|---|---|
+| **Feature Flags (`STANDARD` & Kill Switches)** | `Live-verified` | 10 catalog flags (`checkout_v2`, kill switches, capability flags) synced with explicit per-flag safe fallbacks. | [`backend/app/services/flagsmith_service.py`](backend/app/services/flagsmith_service.py), [`demo-app/backend/app/features.py`](demo-app/backend/app/features.py) |
+| **Multivariate Flags** | `Live-verified` | `checkout_experience_v2` (`#304842`), `recommendation_engine_v2` (`#304844`), `smart_product_search` (`#304845`), `new_payment_flow` (`#304846`) with `multivariate_feature_state_values` ID preservation. | [`backend/app/integrations/flagsmith_client.py`](backend/app/integrations/flagsmith_client.py) |
+| **Environment Management (v1 + v2 Versioning)** | `Live-verified` | Inspects `use_v2_feature_versioning` per environment, creates draft versions, publishes `live_from`, and protects `production` behind `Category C` approval. | [`backend/app/integrations/flagsmith_client.py`](backend/app/integrations/flagsmith_client.py), [`backend/app/services/policy_engine.py`](backend/app/services/policy_engine.py) |
+| **Identity Targeting & Segments** | `Live-verified` | Trait segments (`rg_internal_testers`, `rg_qa_and_beta`, `rg_returning_enterprise`) + Identity Variation Explainer (`POST /identities/`). | [`backend/app/api/v1/flagsmith_hub.py`](backend/app/api/v1/flagsmith_hub.py) |
+| **Edge Evaluation** | `Live-verified` | Live Flagsmith Edge API (`https://edge.api.flagsmith.com/api/v1/`) + Flagsmith JS & Python SDKs in NovaShop. | [`demo-app/backend/app/flagsmith_service.py`](demo-app/backend/app/flagsmith_service.py), [`demo-app/frontend/`](demo-app/frontend/) |
+| **Experiment Configuration & Native Results** | `Live-verified` | Creates/starts/stops Flagsmith native experiments (`#506` main 2-arm demo on `payment_completed`; `#503`–`#505` extended), polls `/results/` & `/results/refresh/`, and reconciles native `chance_to_win` with local Beta-Binomial posteriors. | [`backend/app/agents/tools/experiment_tools.py`](backend/app/agents/tools/experiment_tools.py), [`backend/app/analytics/recommendations.py`](backend/app/analytics/recommendations.py) |
+| **Event Tracking & Ingestion** | `Live-verified` | NovaShop instantiates `Flagsmith(..., enable_events=True)` to emit `track_exposure_event` + `track_event(event=...)` + `flush_events()` (`HTTP 202` to `events.api.flagsmith.com`) alongside telemetry batches to `/api/v1/events/ingest`. | [`demo-app/backend/app/flagsmith_service.py`](demo-app/backend/app/flagsmith_service.py), [`backend/app/api/v1/events.py`](backend/app/api/v1/events.py) |
+| **Management API & Live State Verification** | `Live-verified` | Fernet-encrypted `FLAGSMITH_ORG_TOKEN` client + post-mutation `verify_live_state()` readback + drift checks (`409 PreconditionDriftError`). | [`backend/app/agents/approval_executor.py`](backend/app/agents/approval_executor.py) |
+| **Fail-Closed Agent Governance** | `Live-verified` | `releaseguard_agent_enabled` (kill switch) + `category_b_requires_confirmation` (tighten-only); 8s cache for reads, `force_refresh=True` immediately before protected mutations (`503 AGENT_HALTED`). | [`backend/app/services/agent_governance.py`](backend/app/services/agent_governance.py) |
+| **Lifecycle State Write-Back** | `Live-verified` | Idempotent `rg:*` project tags + delimited `--- ReleaseGuard ---` description block preserving human text. | [`backend/app/services/flagsmith_writeback.py`](backend/app/services/flagsmith_writeback.py) |
+| **Flagsmith Audit Log & Polling Drift** | `Live-verified` (Free plan = 0 entries) | `/api/v1/audit-logs/flagsmith` distinguishes `FLAGSMITH_OBSERVED`, `RELEASEGUARD_RECORDED`, and `UNAVAILABLE_FROM_FLAGSMITH`. Free plan retains `0` native entries. | [`backend/app/services/flagsmith_audit.py`](backend/app/services/flagsmith_audit.py) |
+| **Stage 0 Segment Pre-Rollout** | `Unit-tested only` | Optional `include_stage_0_segment` (`rg_internal_testers`) pre-stage before percentage rollout (`1% -> 100%`). | [`backend/app/services/progressive_delivery/rollout_service.py`](backend/app/services/progressive_delivery/rollout_service.py) |
+| **Flagsmith CLI v2 (`v2.0.0`)** | `Live-verified` (Read-only) | Pinned `flagsmith` v2.0.0 Go binary in `backend/Dockerfile` + typed `FlagsmithCLIAdapter` (`--json`, `shell=False`, 15s timeout, 512 KB cap, secret scrubbing). Wired into `FlagsmithGateway` and `/api/v1/flagsmith/identities/explain` (`transport="cli"` -> `OBSERVED_CLI_V2`). | [`backend/app/integrations/flagsmith_cli.py`](backend/app/integrations/flagsmith_cli.py) |
+| **Official Flagsmith MCP Server** | `Live-verified` (Discovery & Read) / `Unit-tested only` (Mutation) | Streamable HTTP (`https://mcp.flagsmith.com` or self-hosted) with `Api-Key` auth, `54` discovered tools, per-agent allowlists (`MCP_AGENT_ALLOWLISTS`), and `PolicyEngine` + `approval_verified` gates. | [`backend/app/integrations/flagsmith_mcp.py`](backend/app/integrations/flagsmith_mcp.py) |
+| **Unified Gateway & Self-Hosted Mode** | `Live-verified` (Gateway) / `Optional` (Self-hosted) | `FlagsmithGateway` routes `rest` (default), `cli`, and `mcp` with idempotency deduplication. Self-hosted mode (`docker-compose.flagsmith-local.yml`) has verified `flagsmith-postgres` isolation; Flagsmith experiment parity is verified on Flagsmith Cloud only. | [`backend/app/integrations/flagsmith_gateway.py`](backend/app/integrations/flagsmith_gateway.py), [`docker-compose.flagsmith-local.yml`](docker-compose.flagsmith-local.yml) |
+
+### Multi-Transport Architecture: REST, CLI v2, and Official MCP
+
+ReleaseGuard AI uses a **Unified `FlagsmithGateway`** ([`backend/app/integrations/flagsmith_gateway.py`](backend/app/integrations/flagsmith_gateway.py)) so deterministic REST remains the default while Flagsmith CLI v2 and Official MCP are first-class, policy-governed transports:
+
+- **REST Management + Edge API (`strategy="rest"`, default):** Deterministic baseline for flag sync, v1/v2 versioning, multivariate splits, segment overrides, experiments, and `verify_live_state()` readback.
+- **Flagsmith CLI v2 (`strategy="cli"`):** Executes the pinned `/usr/local/bin/flagsmith` (`v2.0.0`) binary inside the `backend` container via `subprocess.run(..., shell=False)` with strict argument validation, timeouts, and secret redaction. Supports read-only listing/inspection (`handle_flagsmith_list_flags`) and identity evaluation (`POST /api/v1/flagsmith/identities/explain` with `"transport": "cli"` -> `OBSERVED_CLI_V2`). CLI mutations are explicitly blocked at the gateway.
+- **Official Flagsmith MCP (`strategy="mcp"`):** Connects over Streamable HTTP (`https://mcp.flagsmith.com`) with `Api-Key` authentication, discovering `54` tools. Enforces per-agent allowlists (`pr_agent`, `flag_agent`, `experiment_agent`) and requires `PolicyEngine` + `approval_verified=True` for mutating calls such as `update_environment_feature_state` (available in `handle_flagsmith_toggle_flag` and `approval_executor` via `transport_strategy="mcp"`).
+- **Live Observability:** `GET /api/v1/system/integrations/flagsmith/observability?probe_mcp=true` and the **Integrations Center** (`/integrations`) report live health across Management REST, CLI v2, Official MCP, deployment mode (`cloud` vs `self_hosted`), and recent `AuditLog` status.
 
 ---
 
@@ -184,17 +193,23 @@ flowchart LR
     DBK <-->|"Edge SDK + track_event"| FS
     DBK -->|"POST /api/v1/events/ingest"| BE
 
-    ENG <-->|"Mgmt v1/v2 + Edge"| FS
+    ENG <-->|"FlagsmithGateway: REST / CLI v2 / MCP"| FS
     ENG <-->|"Draft PRs & Checks"| GH["GitHub REST & Git Data API"]
 ```
+
+- **Deep Engineering Reference:** See [`readme_refer.md`](readme_refer.md) for a repository-wide technical reference covering database schemas, Alembic migrations (`0001`–`0015`), API routes, agent state graphs, and security invariants.
 
 ---
 
 ## 10. Quick Start
 
-### Prerequisites
-- Docker Desktop (running)
-- Copy `.env.example` to `.env` and populate `GEMINI_API_KEY`, `SECRET_KEY`, `ENCRYPTION_KEY`, `AUTH_OPERATOR_*`, `EVENT_INGEST_KEY`, `FLAGSMITH_*`, and `GITHUB_PAT`.
+### What You Need and Where to Get It
+- **Docker & Docker Compose** (Docker Desktop running) — required to boot the 5-service stack (`postgres`, `backend`, `frontend`, `demo-backend`, `demo-frontend`).
+- **Mandatory Core Env Vars** (from `.env.example`): `SECRET_KEY`, `AUTH_OPERATOR_PASSWORD`, `EVENT_INGEST_KEY` (required for startup/auth; `ENCRYPTION_KEY` recommended in production).
+- **Optional External Credentials** (required only for live external integrations; the demo video and [`docs/phase1-live-proof-report.md`](docs/phase1-live-proof-report.md) provide evaluation evidence without requiring judges to provision keys):
+  - `GEMINI_API_KEY` (Google AI Studio) — AI PR & release reasoning
+  - `FLAGSMITH_ORG_TOKEN`, `FLAGSMITH_PROJECT_ID`, `FLAGSMITH_DEV_ENV_KEY` (Flagsmith Cloud / self-hosted) — live flags, Edge evaluation, MCP, CLI, and experiments
+  - `GITHUB_PAT` or GitHub OAuth App (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`) — live PR sync & Draft PRs (note: the GitHub remote URL uses `Pravin98651/ReleaseGaurd-AI`)
 
 ### Start All 5 Services
 
@@ -210,6 +225,31 @@ docker compose up -d --build
 | **`demo-frontend`** | `releaseguardai-demo-frontend-1` | `3001` | NovaShop Storefront UI (`http://localhost:3001`) |
 | **`demo-backend`** | `releaseguardai-demo-backend-1` | `8001` | NovaShop API + Flagsmith Python SDK (`http://localhost:8001/api/health`) |
 | **`postgres`** | `releaseguardai-postgres-1` | `5432` | PostgreSQL 16 (`0001`–`0015` Alembic migrations) |
+
+### Optional: Self-Hosted Flagsmith Stack
+
+To test against an isolated local Flagsmith instance instead of Flagsmith Cloud, start [`docker-compose.flagsmith-local.yml`](docker-compose.flagsmith-local.yml) and switch `FLAGSMITH_DEPLOYMENT_MODE=self_hosted` with `FLAGSMITH_SELF_HOSTED_*` variables in `.env`:
+
+```bash
+docker compose -f docker-compose.flagsmith-local.yml up -d
+# Self-hosted Flagsmith UI & API available at http://localhost:8200
+```
+
+### Running Tests Locally
+
+**Windows (PowerShell):**
+```powershell
+backend\.venv\Scripts\pytest.exe -q backend\tests
+$env:PYTHONPATH = "demo-app/backend"; backend\.venv\Scripts\pytest.exe -q demo-app\tests
+cd frontend; npx tsc --noEmit; npm run lint; npx vitest run
+```
+
+**Linux / macOS:**
+```bash
+backend/.venv/bin/pytest -q backend/tests
+PYTHONPATH=demo-app/backend backend/.venv/bin/pytest -q demo-app/tests
+cd frontend && npx tsc --noEmit && npm run lint && npx vitest run
+```
 
 ---
 
@@ -235,9 +275,9 @@ docker compose up -d --build
 
 | Suite | Command | Observed Result |
 |---|---|---|
-| **Backend (`pytest`)** | `backend\.venv\Scripts\pytest.exe -q backend\tests` | **`175 passed`**, `0 failed` |
+| **Backend (`pytest`)** | `backend\.venv\Scripts\pytest.exe -q backend\tests` | **`199 passed`**, `0 failed` |
 | **Demo App (`pytest`)** | `PYTHONPATH=demo-app/backend backend\.venv\Scripts\pytest.exe -q demo-app/tests` | **`16 passed`**, `0 failed` |
-| **Frontend (`tsc`, `eslint`, `vitest`)** | `cd frontend && npx tsc --noEmit && npm run lint && npx vitest run` | **`11 files / 33 tests passed`**, `tsc` & `eslint` exit `0` |
+| **Frontend (`tsc`, `eslint`, `vitest`)** | `cd frontend && npx tsc --noEmit && npm run lint && npx vitest run` | **`13 files / 36 tests passed`**, `tsc` & `eslint` exit `0` |
 
 ---
 
