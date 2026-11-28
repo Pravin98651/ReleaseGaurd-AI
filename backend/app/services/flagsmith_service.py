@@ -488,6 +488,7 @@ class FlagsmithGovernanceService:
         environment_name: str,
         identifier: str,
         traits: dict[str, Any] | None = None,
+        transport: str = "rest",
     ) -> dict[str, Any]:
         """Evaluate and explain what a specific identity sees in Flagsmith Edge + repeat stability."""
         _SENSITIVE_TRAIT_KEYS = {
@@ -515,14 +516,39 @@ class FlagsmithGovernanceService:
             return out
 
         env_norm = environment_name.strip().lower()
-        client = await ctx.get_flagsmith_client()
         env_key = await ctx.resolve_env_key(env_norm)
-        first = await client.evaluate_identity_detailed(
-            env_key, identifier=identifier, traits=traits
-        )
-        second = await client.evaluate_identity_detailed(
-            env_key, identifier=identifier, traits=traits
-        )
+        if transport == "cli":
+            gateway = await ctx.get_flagsmith_gateway()
+            cli_first = await gateway.evaluate_identity(
+                env_key=env_key, identifier=identifier, traits=traits, strategy="cli"
+            )
+            cli_second = await gateway.evaluate_identity(
+                env_key=env_key, identifier=identifier, traits=traits, strategy="cli"
+            )
+            eval_one = cli_first.get("evaluation") or {}
+            eval_two = cli_second.get("evaluation") or {}
+            flags_one = eval_one.get("flags") if isinstance(eval_one.get("flags"), dict) else eval_one
+            flags_two = eval_two.get("flags") if isinstance(eval_two.get("flags"), dict) else eval_two
+            first = {
+                "identifier": identifier,
+                "flags": flags_one if isinstance(flags_one, dict) else {},
+                "traits": traits or {},
+            }
+            second = {
+                "identifier": identifier,
+                "flags": flags_two if isinstance(flags_two, dict) else {},
+                "traits": traits or {},
+            }
+            eval_source_label = "OBSERVED_CLI_V2"
+        else:
+            client = await ctx.get_flagsmith_client()
+            first = await client.evaluate_identity_detailed(
+                env_key, identifier=identifier, traits=traits
+            )
+            second = await client.evaluate_identity_detailed(
+                env_key, identifier=identifier, traits=traits
+            )
+            eval_source_label = "OBSERVED_EDGE_API"
         consistent = first["flags"] == second["flags"]
         safe_traits = _redact_traits(first.get("traits") if isinstance(first.get("traits"), dict) else traits)
 
@@ -560,7 +586,7 @@ class FlagsmithGovernanceService:
                     "value": val,
                     "result": result_label,
                     "fallback_default": {"enabled": default_enabled, "value": safe_default},
-                    "evaluation_source": "OBSERVED_EDGE_API",
+                    "evaluation_source": eval_source_label,
                     "explanation_source": "INFERRED_FROM_EDGE_RESPONSE",
                     "explanation": why,
                 }

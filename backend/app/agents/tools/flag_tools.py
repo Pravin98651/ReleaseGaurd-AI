@@ -117,8 +117,34 @@ async def handle_flagsmith_list_flags(
     ctx: ToolExecutionContext,
     args: FlagsmithListFlagsInput,
 ) -> dict[str, Any]:
-    client = await ctx.get_flagsmith_client()
-    raw = await client.list_flags(args.project_id)
+    if args.strategy in ("cli", "mcp"):
+        import json as _json
+
+        gateway = await ctx.get_flagsmith_gateway()
+        gw_res = await gateway.list_flags(
+            ctx.session,
+            project_id=args.project_id,
+            strategy=args.strategy,
+            agent_name="flag_agent",
+        )
+        if args.strategy == "cli":
+            raw = list(gw_res.get("items") or [])
+        else:
+            mcp_res = gw_res.get("result") or {}
+            raw = []
+            for block in mcp_res.get("content") or []:
+                if isinstance(block, dict) and block.get("text"):
+                    try:
+                        parsed = _json.loads(block["text"])
+                        if isinstance(parsed, list):
+                            raw = parsed
+                        elif isinstance(parsed, dict) and isinstance(parsed.get("results"), list):
+                            raw = parsed["results"]
+                    except ValueError:
+                        pass
+    else:
+        client = await ctx.get_flagsmith_client()
+        raw = await client.list_flags(args.project_id)
     flags_out: list[dict[str, Any]] = []
     for f in raw:
         key = str(f.get("name", ""))
@@ -244,6 +270,7 @@ async def handle_flagsmith_toggle_flag(
     args: FlagsmithToggleFlagInput,
     *,
     record_rollout: bool = True,
+    approval_verified: bool = False,
 ) -> dict[str, Any]:
     client = await ctx.get_flagsmith_client()
     flag, env_key, pid, feature_id = await _resolve_flag_and_env(
@@ -252,13 +279,31 @@ async def handle_flagsmith_toggle_flag(
     env_norm = args.environment_name.strip().lower()
     prev_state = dict((flag.env_states or {}).get(env_norm) or {})
 
-    res = await client.toggle_flag(
-        env_key=env_key,
-        feature_id=feature_id,
-        enabled=args.enabled,
-        flag_key=args.flag_key,
-        verify_edge=ctx.verify_edge_on_mutation,
-    )
+    if args.strategy == "mcp":
+        gateway = await ctx.get_flagsmith_gateway()
+        res = await gateway.execute_mutation(
+            ctx.session,
+            idempotency_key=f"toggle:{pid}:{feature_id}:{env_norm}:{args.enabled}:{uuid.uuid4()}",
+            action_type="flagsmith_toggle_flag",
+            environment_name=env_norm,
+            env_key=env_key,
+            project_id=pid,
+            feature_id=feature_id,
+            flag_key=args.flag_key,
+            enabled=args.enabled,
+            strategy="mcp",
+            actor_id=str(ctx.user_id or "system"),
+            approval_verified=approval_verified,
+            agent_name="flag_agent",
+        )
+    else:
+        res = await client.toggle_flag(
+            env_key=env_key,
+            feature_id=feature_id,
+            enabled=args.enabled,
+            flag_key=args.flag_key,
+            verify_edge=ctx.verify_edge_on_mutation,
+        )
     verification = res.get("verification") or {}
     verified = bool(verification.get("matches", False))
     actual_state = dict(verification.get("actual_state") or {})

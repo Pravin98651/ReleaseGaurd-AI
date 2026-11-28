@@ -189,6 +189,7 @@ class FlagsmithListEnvironmentsOutput(BaseModel):
 class FlagsmithListFlagsInput(BaseModel):
     project_id: int = Field(ge=1)
     environment_name: str | None = None
+    strategy: Literal["rest", "cli", "mcp"] = "rest"
 
 
 class FlagsmithListFlagsOutput(BaseModel):
@@ -240,6 +241,7 @@ class FlagsmithToggleFlagInput(BaseModel):
     environment_name: str = Field(min_length=1)
     enabled: bool
     reason: str = Field(min_length=1)
+    strategy: Literal["rest", "mcp"] = "rest"
 
 
 class FlagsmithToggleFlagOutput(BaseModel):

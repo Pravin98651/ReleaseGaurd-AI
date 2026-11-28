@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
@@ -38,6 +38,7 @@ class IdentityExplainRequest(BaseModel):
     environment_name: str = Field(default="development", min_length=1, max_length=64)
     identifier: str = Field(min_length=1, max_length=128)
     traits: dict[str, Any] = Field(default_factory=dict)
+    transport: Literal["rest", "cli"] = "rest"
 
 
 class CatalogProvisionRequest(BaseModel):
@@ -216,6 +217,7 @@ async def explain_identity_assignment(
         environment_name=body.environment_name,
         identifier=body.identifier,
         traits=body.traits,
+        transport=body.transport,
     )
 
 

@@ -17,6 +17,13 @@ from app.services.policy_engine import PolicyEngine, PolicyViolationError
 
 # Explicit per-agent MCP tool allowlists (discovered tool names from https://mcp.flagsmith.com)
 MCP_AGENT_ALLOWLISTS: dict[str, frozenset[str]] = {
+    "pr_agent": frozenset(
+        {
+            "list_project_features",
+            "get_feature_flag",
+            "list_project_environments",
+        }
+    ),
     "flag_agent": frozenset(
         {
             "list_project_features",
@@ -345,7 +352,7 @@ class FlagsmithMCPManager:
                 resource_type="mcp_tool",
                 resource_id=tool_name,
             )
-            if requires_approval and not approval_verified:
+            if (requires_approval or not environment_name) and not approval_verified:
                 raise PolicyViolationError(
                     f"Mutating MCP tool '{tool_name}' requires verified human approval (Category {policy_cat.value})."
                 )

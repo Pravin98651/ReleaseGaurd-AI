@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any, ClassVar, Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -207,10 +208,19 @@ class FlagsmithGateway:
             },
         )
 
+        verified = bool(verify.get("matches"))
         out = {
+            "operation": action_type,
             "strategy": strategy,
+            "project_id": project_id,
+            "environment_name": environment_name,
+            "feature_id": feature_id,
             "executed": True,
+            "verified": verified,
+            "approval_verified": approval_verified,
             "deduplicated": False,
+            "error": None if verified else (verify.get("mismatches") or "External state readback mismatch"),
+            "timestamp": datetime.now(UTC).isoformat(),
             "execution": exec_res,
             "verification": verify,
         }

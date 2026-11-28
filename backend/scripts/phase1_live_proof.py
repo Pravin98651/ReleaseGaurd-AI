@@ -348,12 +348,22 @@ async def _assign_live_flagsmith_participants(
     control_ids: list[str] = []
     treatment_ids: list[str] = []
     total_evaluated = 0
-    sem = asyncio.Semaphore(18)
+    sem = asyncio.Semaphore(8)
 
     async def eval_one(idx: int) -> tuple[str, str | None]:
         uid = f"{prefix}_{idx:04d}"
-        async with sem:
-            res = await fs.evaluate_identity_detailed(dev_env_key, identifier=uid)
+        last_exc: Exception | None = None
+        for attempt in range(3):
+            try:
+                async with sem:
+                    res = await fs.evaluate_identity_detailed(dev_env_key, identifier=uid)
+                break
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+                await asyncio.sleep(0.5 * (attempt + 1))
+        else:
+            assert last_exc is not None
+            raise last_exc
         flag_info = res["flags"].get(TARGET_FLAG_KEY) or {}
         val = str(flag_info.get("value") or "")
         return uid, val
@@ -901,7 +911,7 @@ async def main_async(args: argparse.Namespace) -> dict[str, Any]:
 
     try:
         async with (
-            httpx.AsyncClient(base_url=args.api_url.rstrip("/"), timeout=60.0) as api_client,
+            httpx.AsyncClient(base_url=args.api_url.rstrip("/"), timeout=180.0) as api_client,
             httpx.AsyncClient(base_url=args.demo_url.rstrip("/"), timeout=30.0) as demo_client,
         ):
             op_user, op_token, rev_user, rev_token = await _ensure_reviewer_and_tokens(
@@ -1017,7 +1027,8 @@ def main() -> int:
     else:
         BASELINE_SPLIT = {CONTROL_VAR: 50, TREATMENT_VAR: 50}
 
-    result = asyncio.run(main_async(args))
+    loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
+    result = asyncio.run(main_async(args), loop_factory=loop_factory)
     print(json.dumps(result, indent=2))
     return 0
 

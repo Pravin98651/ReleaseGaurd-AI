@@ -436,7 +436,10 @@ class PolicyEngine:
         """Fail-closed check: block Category B/C mutations when Flagsmith kill switch is off or unreachable."""
         from app.services.agent_governance import get_agent_governance_state
 
-        gov = await get_agent_governance_state(flagsmith_client=flagsmith_client)
+        gov = await get_agent_governance_state(
+            flagsmith_client=flagsmith_client,
+            force_refresh=True,
+        )
         if not gov.halted:
             return
 

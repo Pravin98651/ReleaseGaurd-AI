@@ -105,6 +105,13 @@ class ToolExecutionContext:
             "Flagsmith integration is not connected. Connect Flagsmith via /settings before calling Flagsmith tools."
         )
 
+    async def get_flagsmith_gateway(self) -> Any:
+        """Return a FlagsmithGateway backed by the resolved REST client, CLI v2, and Official MCP."""
+        from app.integrations.flagsmith_gateway import FlagsmithGateway
+
+        rest_client = await self.get_flagsmith_client()
+        return FlagsmithGateway(rest_client=rest_client)
+
     async def resolve_flagsmith_project_id(self, explicit_project_id: int | None = None) -> int | None:
         """Resolve project ID from explicit arg, context scope, DB connection, or env."""
         if explicit_project_id is not None:

@@ -549,8 +549,12 @@ async def _run_execution(
         return await handle_flagsmith_upsert_percentage_segment(ctx, args)
 
     if norm == "flagsmith_toggle_flag":
+        if "strategy" not in payload and payload.get("transport_strategy") in ("rest", "mcp"):
+            payload["strategy"] = payload["transport_strategy"]
         args = FlagsmithToggleFlagInput.model_validate(payload)
-        return await handle_flagsmith_toggle_flag(ctx, args, record_rollout=False)
+        return await handle_flagsmith_toggle_flag(
+            ctx, args, record_rollout=False, approval_verified=True
+        )
 
     if norm == "flagsmith_set_gradual_rollout_stage":
         args = FlagsmithSetGradualRolloutStageInput.model_validate(payload)
