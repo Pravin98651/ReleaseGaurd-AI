@@ -255,8 +255,25 @@ export function ApprovalActionCard({
 
       {approval.status === "executed" && (
         <div className="rounded-lg border border-slate-800 bg-[#0b0f17] p-3 text-xs space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold text-slate-300">Flagsmith Confirms (Audit Log)</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-slate-300">Audit Provenance</span>
+              <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                RELEASEGUARD_RECORDED
+              </span>
+              {fsConfirm.checked && (
+                <span
+                  className={cn(
+                    "rounded border px-1.5 py-0.5 font-mono text-[10px]",
+                    fsConfirm.matched
+                      ? "border-indigo-500/40 bg-indigo-500/15 text-indigo-200"
+                      : "border-slate-700 bg-slate-800/70 text-slate-400"
+                  )}
+                >
+                  {fsConfirm.matched ? "FLAGSMITH_OBSERVED" : "UNAVAILABLE_FROM_FLAGSMITH"}
+                </span>
+              )}
+            </div>
             <button
               type="button"
               disabled={fsConfirm.loading}
@@ -289,14 +306,18 @@ export function ApprovalActionCard({
               }}
               className="rounded border border-indigo-500/40 bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-50"
             >
-              {fsConfirm.loading ? "Checking..." : fsConfirm.checked ? "Re-check Flagsmith" : "Verify in Flagsmith Audit"}
+              {fsConfirm.loading
+                ? "Checking..."
+                : fsConfirm.checked
+                  ? "Re-check Flagsmith"
+                  : "Check Flagsmith Native Audit"}
             </button>
           </div>
           {fsConfirm.checked && (
             <div className="text-[11px] text-slate-300">
               {fsConfirm.matched && fsConfirm.entry ? (
                 <span className="text-emerald-300">
-                  OBSERVED (Flagsmith): {fsConfirm.entry.log} — {fsConfirm.entry.author_name}
+                  FLAGSMITH_OBSERVED: {fsConfirm.entry.log} — {fsConfirm.entry.author_name}
                 </span>
               ) : (
                 <span className="text-slate-400">{fsConfirm.message}</span>

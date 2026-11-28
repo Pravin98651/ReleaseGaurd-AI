@@ -310,8 +310,10 @@ export default function DashboardPage() {
     });
   }, []);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const filters = {
@@ -379,7 +381,7 @@ export default function DashboardPage() {
     const onWorkspaceEvent = () => {
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
-        void loadData();
+        void loadData(true);
       }, 450);
     };
     window.addEventListener("rg:workspace-event", onWorkspaceEvent);

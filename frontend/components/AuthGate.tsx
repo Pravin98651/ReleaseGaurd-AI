@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { GitBranch, Lock, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { ChevronDown, ChevronRight, Flag, GitBranch, Lock, ShieldCheck } from "lucide-react";
 import {
   completeGithubAuthCallback,
+  connectFlagsmith,
   getErrorMessage,
   loginWithPassword,
   startGithubAuthLogin,
@@ -22,6 +24,12 @@ export function AuthGate({
 }) {
   const [email, setEmail] = useState("operator@releaseguard.local");
   const [password, setPassword] = useState("");
+  const [showFlagsmith, setShowFlagsmith] = useState(false);
+  const [fsOrgToken, setFsOrgToken] = useState("");
+  const [fsProjectId, setFsProjectId] = useState("");
+  const [fsDevKey, setFsDevKey] = useState("");
+  const [fsStagingKey, setFsStagingKey] = useState("");
+  const [fsProdKey, setFsProdKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,6 +81,27 @@ export function AuthGate({
     setError(null);
     try {
       await loginWithPassword({ email, password });
+
+      const trimmedToken = fsOrgToken.trim();
+      const trimmedProject = fsProjectId.trim();
+      if (trimmedToken && trimmedProject) {
+        const parsedPid = Number(trimmedProject);
+        if (!Number.isInteger(parsedPid) || parsedPid <= 0) {
+          throw new Error("Flagsmith Project ID must be a positive integer.");
+        }
+        const envKeys: Record<string, string> = {};
+        if (fsDevKey.trim()) envKeys.development = fsDevKey.trim();
+        if (fsStagingKey.trim()) envKeys.staging = fsStagingKey.trim();
+        if (fsProdKey.trim()) envKeys.production = fsProdKey.trim();
+        await connectFlagsmith({
+          org_token: trimmedToken,
+          project_id: parsedPid,
+          environment_keys: envKeys,
+        });
+      } else if (trimmedToken || trimmedProject) {
+        throw new Error("Provide both Flagsmith Org Token and Project ID, or leave both blank.");
+      }
+
       await onAuthenticated();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -134,6 +163,84 @@ export function AuthGate({
               className="w-full rounded-lg border border-slate-700 bg-[#090c12] px-3 py-2 text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
             />
           </label>
+
+          {/* Optional Flagsmith Credentials during Sign In */}
+          <div className="rounded-lg border border-slate-800 bg-[#0b0f17] p-2.5">
+            <button
+              type="button"
+              onClick={() => setShowFlagsmith((prev) => !prev)}
+              className="flex w-full items-center justify-between text-left text-[11px] font-medium text-indigo-300 hover:text-indigo-200"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Flag className="h-3.5 w-3.5" />
+                Add Flagsmith Credentials (Optional)
+              </span>
+              {showFlagsmith ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            {showFlagsmith && (
+              <div className="mt-3 space-y-2.5 border-t border-slate-800 pt-2.5">
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-slate-300">Flagsmith Org / Master Token</span>
+                  <input
+                    type="password"
+                    value={fsOrgToken}
+                    onChange={(e) => setFsOrgToken(e.target.value)}
+                    placeholder="ser.xxxxxxxx (encrypted on save)"
+                    className="w-full rounded-lg border border-slate-700 bg-[#090c12] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-slate-300">Flagsmith Project ID</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={fsProjectId}
+                    onChange={(e) => setFsProjectId(e.target.value)}
+                    placeholder="e.g. 56055"
+                    className="w-full rounded-lg border border-slate-700 bg-[#090c12] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                  />
+                </label>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <label className="block space-y-1">
+                    <span className="text-[10px] text-slate-400">Dev Env Key</span>
+                    <input
+                      type="password"
+                      value={fsDevKey}
+                      onChange={(e) => setFsDevKey(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full rounded-lg border border-slate-700 bg-[#090c12] px-2 py-1 text-[11px] text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[10px] text-slate-400">Staging Key</span>
+                    <input
+                      type="password"
+                      value={fsStagingKey}
+                      onChange={(e) => setFsStagingKey(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full rounded-lg border border-slate-700 bg-[#090c12] px-2 py-1 text-[11px] text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[10px] text-slate-400">Prod Key</span>
+                    <input
+                      type="password"
+                      value={fsProdKey}
+                      onChange={(e) => setFsProdKey(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full rounded-lg border border-slate-700 bg-[#090c12] px-2 py-1 text-[11px] text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
             type="submit"
             disabled={busy}
@@ -157,6 +264,12 @@ export function AuthGate({
             </button>
           </div>
         )}
+
+        <div className="text-center">
+          <Link href="/" className="text-[11px] text-slate-400 hover:text-slate-200">
+            ← Back to ReleaseGuard AI Home
+          </Link>
+        </div>
       </div>
     </div>
   );

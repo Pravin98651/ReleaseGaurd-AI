@@ -144,10 +144,42 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const toggleTheme = () => {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   };
-  const { health, authStatus, governance, backendReachable, pendingApprovalsCount, refresh } =
-    useControlPlaneStatus();
+  const {
+    health,
+    authStatus,
+    authChecked,
+    governance,
+    backendReachable,
+    pendingApprovalsCount,
+    refresh,
+  } = useControlPlaneStatus();
 
   const activeUser = authStatus?.user;
+  const authBlocked = Boolean(authStatus?.require_auth && !authStatus.authenticated);
+
+  if (pathname === "/") {
+    return <>{children}</>;
+  }
+
+  if (!authChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#090c12] text-xs text-slate-400">
+        Verifying session…
+      </div>
+    );
+  }
+
+  if (authBlocked) {
+    return (
+      <div className="min-h-screen bg-[#090c12] text-slate-100">
+        <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
+          <AuthGate authStatus={authStatus} onAuthenticated={refresh}>
+            {children}
+          </AuthGate>
+        </main>
+      </div>
+    );
+  }
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-[#0d1119] border-r border-slate-800/90">
@@ -452,6 +484,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 ok={Boolean(health?.gemini_configured)}
               />
             </div>
+            {activeUser && (
+              <button
+                type="button"
+                onClick={() => void logoutSession().then(() => refresh())}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Log Out</span>
+              </button>
+            )}
           </div>
         </header>
 

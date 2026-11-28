@@ -13,6 +13,7 @@ import type { AuthStatus, SystemHealth } from "@/types/releaseguard";
 export interface ControlPlaneStatus {
   health: SystemHealth | null;
   authStatus: AuthStatus | null;
+  authChecked: boolean;
   governance: AgentGovernanceStatus | null;
   backendReachable: boolean;
   pendingApprovalsCount: number;
@@ -29,6 +30,7 @@ export function triggerControlPlaneRefresh() {
 export function useControlPlaneStatus(): ControlPlaneStatus {
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [governance, setGovernance] = useState<AgentGovernanceStatus | null>(null);
   const [backendReachable, setBackendReachable] = useState(false);
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
@@ -43,7 +45,9 @@ export function useControlPlaneStatus(): ControlPlaneStatus {
         getAgentGovernance().catch(() => null),
       ]);
       setHealth(h);
-      setAuthStatus(auth);
+      if (auth !== null) {
+        setAuthStatus(auth);
+      }
       setGovernance(gov);
       setBackendReachable(true);
       if (approvals) {
@@ -53,8 +57,9 @@ export function useControlPlaneStatus(): ControlPlaneStatus {
     } catch {
       setBackendReachable(false);
       setHealth(null);
-      setAuthStatus(null);
       setLastCheckedAt(new Date().toISOString());
+    } finally {
+      setAuthChecked(true);
     }
   }, []);
 
@@ -87,6 +92,7 @@ export function useControlPlaneStatus(): ControlPlaneStatus {
   return {
     health,
     authStatus,
+    authChecked,
     governance,
     backendReachable,
     pendingApprovalsCount,

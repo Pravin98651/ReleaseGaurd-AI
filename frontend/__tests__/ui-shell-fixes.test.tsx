@@ -63,7 +63,7 @@ describe("Phase 3 UI Shell, EvidenceBadge, and Non-Release Page Fixes", () => {
     expect(screen.getByText("Live Telemetry")).toBeInTheDocument();
   });
 
-  it("collapses Advanced Navigation by default in AppShell", () => {
+  it("collapses Advanced Navigation by default in AppShell", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -82,7 +82,7 @@ describe("Phase 3 UI Shell, EvidenceBadge, and Non-Release Page Fixes", () => {
       </AppShell>
     );
 
-    expect(screen.getByText("Shell Child")).toBeInTheDocument();
+    expect(await screen.findByText("Shell Child")).toBeInTheDocument();
     expect(screen.queryByText("Repositories")).not.toBeInTheDocument();
   });
 

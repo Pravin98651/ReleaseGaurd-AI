@@ -62,12 +62,18 @@ export function NotificationBell() {
     let closed = false;
     let es: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryDelayMs = 5000;
 
     const connect = () => {
       if (closed) return;
       try {
-        es = new EventSource(getWorkspaceStreamUrl(lastSeqRef.current));
-        es.onopen = () => setSseConnected(true);
+        es = new EventSource(getWorkspaceStreamUrl(lastSeqRef.current), {
+          withCredentials: true,
+        });
+        es.onopen = () => {
+          retryDelayMs = 5000;
+          setSseConnected(true);
+        };
         es.addEventListener("workspace", (evt: MessageEvent) => {
           try {
             const parsed = JSON.parse(String(evt.data)) as {
@@ -90,7 +96,9 @@ export function NotificationBell() {
           es?.close();
           es = null;
           if (!closed) {
-            retryTimer = setTimeout(connect, 5000);
+            const delay = retryDelayMs;
+            retryDelayMs = Math.min(retryDelayMs * 2, 60000);
+            retryTimer = setTimeout(connect, delay);
           }
         };
       } catch {
@@ -98,9 +106,22 @@ export function NotificationBell() {
       }
     };
 
+    const onAuthChanged = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      es?.close();
+      es = null;
+      retryDelayMs = 5000;
+      connect();
+    };
+    window.addEventListener("rg:auth-changed", onAuthChanged);
+
     connect();
     return () => {
       closed = true;
+      window.removeEventListener("rg:auth-changed", onAuthChanged);
       if (retryTimer) clearTimeout(retryTimer);
       es?.close();
     };
