@@ -9,9 +9,6 @@ from typing import Any
 
 import httpx
 import pytest
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-
 from app.agents.specialists.pr_agent import generate_cleanup_patch_payload
 from app.agents.tools.context import ToolExecutionContext
 from app.agents.tools.flag_tools import (
@@ -24,6 +21,7 @@ from app.analytics.flag_health import (
     evaluate_flag_cleanup_readiness,
     is_valid_flag_lifecycle_transition,
 )
+from app.core.config import get_settings
 from app.core.security import hash_password
 from app.integrations.github_client import GitHubClient
 from app.main import bootstrap_workspace_defaults, create_app
@@ -45,6 +43,15 @@ from app.models import (
 )
 from app.schemas.tools import ScanFlagHealthInput
 from app.services.patch_validator import PatchValidator
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+
+@pytest.fixture(autouse=True)
+def _reset_settings_cache():
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 def _build_cleanup_mock_github_transport(
@@ -201,6 +208,7 @@ async def _make_test_app(
     monkeypatch.setenv("FLAGSMITH_PROJECT_ID", "56055")
     monkeypatch.setenv("FLAGSMITH_DEV_ENV_KEY", "dev_env_key_123")
     monkeypatch.setenv("FLAGSMITH_PROD_ENV_KEY", "prod_env_key_456")
+    get_settings.cache_clear()
 
     app = create_app()
     app.state.db_engine = async_engine

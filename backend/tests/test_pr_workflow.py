@@ -23,6 +23,7 @@ from app.agents.tools.pr_tools import (
     handle_github_create_branch_and_draft_pr,
     handle_validate_patch_isolated,
 )
+from app.core.config import get_settings
 from app.integrations.github_client import GitHubClient
 from app.main import bootstrap_workspace_defaults, create_app
 from app.models import (
@@ -56,6 +57,13 @@ from app.services.policy_engine import (
 )
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+
+@pytest.fixture(autouse=True)
+def _reset_settings_cache():
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 SAMPLE_CHECKOUT_PY = '''"""Checkout service."""
 
@@ -458,8 +466,7 @@ async def test_api_pr_analyze_seven_dim_risk_dx_and_patch_generation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "")
-    from app.core.config import get_settings
-
+    monkeypatch.setenv("GITHUB_PAT", "ghp_test_token_123456")
     get_settings.cache_clear()
     transport, gh_state = _build_mock_github_transport(head_sha="sha_live_999")
     app = await _make_test_app(async_engine, session_factory, transport)
