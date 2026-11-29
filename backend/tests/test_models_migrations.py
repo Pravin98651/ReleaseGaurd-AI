@@ -9,15 +9,10 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
-from cryptography.fernet import Fernet
-from sqlalchemy import create_engine, inspect, select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
-from alembic import command
 from app.core.config import Settings, derive_dev_fernet_key
 from app.core.database import utcnow
 from app.models import (
@@ -56,6 +51,10 @@ from app.models import (
 )
 from app.schemas import TOOL_INPUT_SCHEMAS, TOOL_OUTPUT_SCHEMAS
 from app.services.sse_bus import SSEBus, format_sse
+from cryptography.fernet import Fernet
+from sqlalchemy import create_engine, inspect, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 EXPECTED_15_TABLES = {
     "users",

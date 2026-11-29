@@ -20,6 +20,8 @@ class SupervisorState(TypedDict, total=False):
     pending_tool_calls: list[dict[str, Any]]
     approved_tool_calls: list[dict[str, Any]]
     queued_approval: dict[str, Any] | None
+    pending_approval_payload: dict[str, Any] | None
+    pending_approval_tool: dict[str, Any] | None
     tool_results: list[dict[str, Any]]
     iteration_count: int
     final_response: str | None

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.core.config import get_settings
 from app.integrations.flagsmith_client import FlagsmithAPIError
 from app.models import AuditLog, PolicyCategory
@@ -14,6 +12,7 @@ from app.services.agent_governance import (
 )
 from app.services.policy_engine import AgentHaltedError, PolicyEngine
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 class _FakeFlagsmithClient:

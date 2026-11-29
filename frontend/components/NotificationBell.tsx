@@ -63,6 +63,7 @@ export function NotificationBell() {
     let es: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let retryDelayMs = 5000;
+    let consecutiveErrors = 0;
 
     const connect = () => {
       if (closed) return;
@@ -72,8 +73,13 @@ export function NotificationBell() {
         });
         es.onopen = () => {
           retryDelayMs = 5000;
+          consecutiveErrors = 0;
           setSseConnected(true);
         };
+        es.addEventListener("heartbeat", () => {
+          consecutiveErrors = 0;
+          setSseConnected(true);
+        });
         es.addEventListener("workspace", (evt: MessageEvent) => {
           try {
             const parsed = JSON.parse(String(evt.data)) as {
@@ -95,7 +101,8 @@ export function NotificationBell() {
           setSseConnected(false);
           es?.close();
           es = null;
-          if (!closed) {
+          consecutiveErrors += 1;
+          if (!closed && consecutiveErrors <= 5) {
             const delay = retryDelayMs;
             retryDelayMs = Math.min(retryDelayMs * 2, 60000);
             retryTimer = setTimeout(connect, delay);

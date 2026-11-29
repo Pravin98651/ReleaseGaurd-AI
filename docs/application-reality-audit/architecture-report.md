@@ -1,7 +1,7 @@
 # ReleaseGuard AI — Architecture Report (Stage A Audit)
 
 **Audit Date:** 2026-11-26  
-**Repository:** `c:\Projects\ReleaseGuard AI`
+**Repository:** `https://github.com/Pravin98651/ReleaseGaurd-AI`
 
 ## 1. Monorepo Architecture Map
 

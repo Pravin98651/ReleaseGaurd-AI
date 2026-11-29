@@ -10,14 +10,13 @@ from typing import Any
 
 import httpx
 import pytest
-from httpx import ASGITransport
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-
 from app.core.config import get_settings
 from app.core.security import decrypt_token
 from app.main import bootstrap_workspace_defaults, create_app
 from app.models import Approval, ApprovalStatus, IntegrationConnection
+from httpx import ASGITransport
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 
 def _make_mock_github_transport() -> httpx.MockTransport:

@@ -94,7 +94,7 @@ def create_app(
             flagsmith_connected=fs.flagsmith_connected,
             environment_name=app_cfg.FLAGSMITH_ENVIRONMENT_NAME,
             flag_key=app_cfg.CHECKOUT_FLAG_KEY,
-            releaseguard_api_url=app_cfg.RELEASEGUARD_API_URL,
+            releaseguard_api_url=app_cfg.public_releaseguard_api_url,
         )
 
     @app.get("/api/flags", response_model=FlagEvaluationResponse)
@@ -236,18 +236,30 @@ def create_app(
         app_cfg: ConfigDep,
         q: Annotated[str, Query(max_length=120)] = "",
         user_id: Annotated[str, Query(min_length=1, max_length=128)] = "shopper_42",
+        subscription_plan: Annotated[str | None, Query(max_length=64)] = None,
+        user_type: Annotated[str | None, Query(max_length=64)] = None,
     ) -> dict[str, Any]:
+        traits = {
+            k: v
+            for k, v in {
+                "subscription_plan": subscription_plan,
+                "user_type": user_type,
+            }.items()
+            if v
+        }
         search_flag = await fs.evaluate_named_flag(
             user_id=user_id,
             flag_key="smart_product_search",
             default_enabled=False,
             safe_default_value="control",
+            traits=traits or None,
         )
         kill_flag = await fs.evaluate_named_flag(
             user_id=user_id,
             flag_key="enable_new_search_backend",
             default_enabled=True,
             safe_default_value=True,
+            traits=traits or None,
         )
         kill_enabled = bool(kill_flag.get("enabled", True))
         raw_var = str(search_flag.get("value") or "control") if search_flag.get("enabled") else "control"
@@ -384,7 +396,7 @@ def create_app(
         return TelemetryRecentResponse(
             events=telem.get_recent(limit=limit),
             total_buffered=telem.total_buffered,
-            releaseguard_api_url=app_cfg.RELEASEGUARD_API_URL,
+            releaseguard_api_url=app_cfg.public_releaseguard_api_url,
         )
 
     @app.post("/api/auth/login")

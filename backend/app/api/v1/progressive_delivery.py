@@ -15,6 +15,7 @@ from app.api.deps import (
     DBSession,
     DeveloperOperator,
     build_flagsmith_client,
+    resolve_session_factory,
 )
 from app.api.v1.errors import APIException
 from app.models import (
@@ -479,17 +480,22 @@ async def execute_rollout_rollback(
 @rollouts_router.get("/{rollout_id}/stream")
 async def stream_rollout(
     rollout_id: uuid.UUID,
-    session: DBSession,
+    request: Request,
     _: AuthenticatedOperator,
 ) -> StreamingResponse:
-    await _load_rollout_or_404(session, rollout_id)
+    factory = resolve_session_factory(request.app)
+    async with factory() as session:
+        await _load_rollout_or_404(session, rollout_id)
     r_str = str(rollout_id)
 
     async def event_generator():
         async for evt in sse_bus.subscribe_workspace():
+            if await request.is_disconnected():
+                break
             payload: dict[str, Any] = dict(evt.get("payload") or {})
             if payload.get("rollout_id") == r_str or evt.get("event_type") in {
                 "keepalive",
+                "heartbeat",
                 "workspace.connected",
             }:
                 yield format_sse(evt)

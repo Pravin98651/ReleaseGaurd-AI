@@ -56,6 +56,22 @@ settings_router = APIRouter(prefix="/settings", tags=["settings"])
 integrations_router = APIRouter(prefix="/integrations", tags=["integrations"])
 
 
+def _serialize_connection_out(row: IntegrationConnection) -> IntegrationConnectionOut:
+    """Serialize IntegrationConnection while masking plaintext environment_keys in metadata_json."""
+    out = IntegrationConnectionOut.model_validate(row)
+    meta = dict(out.metadata_json or {})
+    raw_env_keys = meta.pop("environment_keys", None)
+    if isinstance(raw_env_keys, dict):
+        meta["configured_environments"] = sorted(str(k) for k in raw_env_keys)
+        meta["environment_key_hints"] = {
+            str(k): make_token_hint(str(v))
+            for k, v in raw_env_keys.items()
+            if str(v).strip()
+        }
+    out.metadata_json = meta
+    return out
+
+
 async def _list_masked_integrations(session: AsyncSession) -> list[IntegrationConnectionOut]:
     rows = (
         (
@@ -66,7 +82,7 @@ async def _list_masked_integrations(session: AsyncSession) -> list[IntegrationCo
         .scalars()
         .all()
     )
-    return [IntegrationConnectionOut.model_validate(row) for row in rows]
+    return [_serialize_connection_out(row) for row in rows]
 
 
 def _serialize_workspace_settings(
@@ -234,7 +250,7 @@ async def start_github_oauth(
             "GITHUB_OAUTH_NOT_CONFIGURED",
             "GITHUB_CLIENT_ID is not configured. Use Fine-Grained PAT or configure GitHub OAuth.",
         )
-    state = sign_oauth_state({"include_private": include_private})
+    state = sign_oauth_state({"purpose": "github_integration", "include_private": include_private})
     gh = await build_github_client(request.app, session, token="")
     url = gh.build_oauth_authorize_url(
         client_id=cfg.GITHUB_CLIENT_ID.strip(),
@@ -254,9 +270,16 @@ async def complete_github_oauth_callback(
 ) -> IntegrationConnectionOut:
     """Verify OAuth state, exchange authorization code, and store Fernet-encrypted token."""
     try:
-        state_payload = verify_oauth_state(body.state)
+        state_payload = verify_oauth_state(body.state, consume_nonce=True)
     except ValueError as exc:
         raise APIException(400, "INVALID_OAUTH_STATE", str(exc)) from exc
+    state_data = state_payload.get("data") or {}
+    if state_data.get("purpose") == "auth_login":
+        raise APIException(
+            400,
+            "INVALID_OAUTH_STATE",
+            "Login OAuth state token cannot be used for repository integration.",
+        )
 
     cfg = get_settings()
     if not cfg.GITHUB_CLIENT_ID.strip() or not cfg.GITHUB_CLIENT_SECRET.strip():
@@ -308,7 +331,7 @@ async def complete_github_oauth_callback(
     )
     await session.commit()
     await session.refresh(conn)
-    return IntegrationConnectionOut.model_validate(conn)
+    return _serialize_connection_out(conn)
 
 
 @integrations_router.post("/github/pat", response_model=IntegrationConnectionOut)
@@ -349,7 +372,7 @@ async def connect_github_pat(
     )
     await session.commit()
     await session.refresh(conn)
-    return IntegrationConnectionOut.model_validate(conn)
+    return _serialize_connection_out(conn)
 
 
 @integrations_router.post("/flagsmith", response_model=IntegrationConnectionOut)
@@ -425,7 +448,7 @@ async def connect_flagsmith(
     )
     await session.commit()
     await session.refresh(conn)
-    return IntegrationConnectionOut.model_validate(conn)
+    return _serialize_connection_out(conn)
 
 
 @integrations_router.post("/flagsmith/probe", response_model=FlagsmithProbeResponse)
@@ -504,6 +527,10 @@ async def disconnect_integration(
         conn.refresh_token_encrypted = None
         conn.token_hint = "••••"
         conn.last_verified_at = None
+        if isinstance(conn.metadata_json, dict) and "environment_keys" in conn.metadata_json:
+            meta = dict(conn.metadata_json)
+            meta["environment_keys"] = {}
+            conn.metadata_json = meta
         conn.updated_at = utcnow()
 
     await PolicyEngine.record_audit_log(

@@ -95,16 +95,35 @@ export default function ProgressiveRolloutDetailPage() {
     const source = new EventSource(getRolloutStreamUrl(rolloutId), {
       withCredentials: true,
     });
-    source.onopen = () => {
-      setSseStatus("connected");
-    };
-    source.onmessage = () => {
+    const onEvt = () => {
       setSseStatus("connected");
       void loadDetail();
     };
+    const onBeat = () => {
+      setSseStatus("connected");
+    };
+    source.onopen = onBeat;
+    source.onmessage = onEvt;
     source.onerror = () => {
       setSseStatus("error");
     };
+    const namedEvents = [
+      "rollout.created",
+      "rollout.validation_failed",
+      "rollout.validated",
+      "rollout.approval_requested",
+      "rollout.stage_activated",
+      "rollout.guardrail_breached",
+      "rollout.stage_passed",
+      "rollout.rolled_back",
+      "rollout.completed",
+      "workspace.connected",
+    ];
+    for (const ev of namedEvents) {
+      source.addEventListener(ev, onEvt);
+    }
+    source.addEventListener("heartbeat", onBeat);
+    source.addEventListener("keepalive", onBeat);
     return () => {
       source.close();
     };

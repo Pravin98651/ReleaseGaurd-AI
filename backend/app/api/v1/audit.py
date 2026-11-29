@@ -170,8 +170,21 @@ async def export_audit_logs(
         writer = csv.DictWriter(buf, fieldnames=fieldnames)
         writer.writeheader()
         for row in items:
-            csv_row = dict(row)
-            csv_row["details"] = json.dumps(row.get("details") or {}, ensure_ascii=True)
+            csv_row = {}
+            for k in fieldnames:
+                raw_val = (
+                    json.dumps(row.get("details") or {}, ensure_ascii=True)
+                    if k == "details"
+                    else row.get(k)
+                )
+                if (
+                    isinstance(raw_val, str)
+                    and raw_val
+                    and raw_val.lstrip(" ")[0:1] in ("=", "+", "-", "@", "\t", "\r")
+                    and not (raw_val.startswith("-") and raw_val[1:].replace(".", "", 1).isdigit())
+                ):
+                    raw_val = f"'{raw_val}"
+                csv_row[k] = raw_val
             writer.writerow(csv_row)
         return Response(
             content=buf.getvalue(),
@@ -197,17 +210,22 @@ async def list_flagsmith_audit_logs(
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> dict[str, Any]:
     """Read-only proxy for Flagsmith audit logs with OBSERVED evidence labeling."""
+    from app.integrations.flagsmith_cli import resolve_flagsmith_profile
     from app.integrations.flagsmith_links import build_audit_log_url
     from app.services.flagsmith_audit import fetch_flagsmith_audit_logs
 
     cfg = get_settings()
+    profile = resolve_flagsmith_profile(cfg)
     res = await fetch_flagsmith_audit_logs(
         flag_id=flag_id,
         environment_key=environment_key,
         page=page,
         page_size=page_size,
     )
-    res["flagsmith_url"] = build_audit_log_url(cfg.FLAGSMITH_PROJECT_ID or None)
+    res["flagsmith_url"] = build_audit_log_url(
+        profile["project_id"] or None,
+        ui_base_url=profile["ui_base_url"],
+    )
     return res
 
 

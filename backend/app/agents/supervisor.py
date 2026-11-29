@@ -43,9 +43,9 @@ from app.models import (
 )
 from app.schemas.tools import validate_tool_args
 from app.services.policy_engine import (
+    AgentHaltedError,
     PolicyEngine,
     PolicyViolationError,
-    is_production_environment,
 )
 from app.services.sse_bus import sse_bus
 
@@ -147,6 +147,13 @@ def _check_scope_violation(
             f"session scope repository_id={scoped_repo}."
         )
 
+    scoped_pr = context_scope.get("pull_request_id")
+    if scoped_pr and args.get("pull_request_id") and str(args["pull_request_id"]) != str(scoped_pr):
+        return (
+            f"Tool '{tool_name}' targeted pull_request_id={args['pull_request_id']} outside "
+            f"session scope pull_request_id={scoped_pr}."
+        )
+
     scoped_proj = context_scope.get("flagsmith_project_id")
     if (
         scoped_proj is not None
@@ -164,7 +171,6 @@ def _check_scope_violation(
         scoped_env
         and tool_env
         and str(tool_env).strip().lower() != str(scoped_env).strip().lower()
-        and is_production_environment(str(tool_env))
     ):
         return (
             f"Tool '{tool_name}' attempted cross-environment escalation into "
@@ -515,7 +521,67 @@ class ReleaseGuardSupervisor:
                         "queued_approval": None,
                     }
 
-                # 5. Target scope cross-check (Sec 4.4 Layer 3)
+                # 5. Fail-closed Flagsmith governance kill switch check on all B/C mutations
+                if category in (PolicyCategory.B, PolicyCategory.C):
+                    try:
+                        await PolicyEngine.assert_agent_governance_allows_mutation(
+                            session,
+                            action_type=tool_name,
+                            actor_id=specialist,
+                            resource_type="agent_tool",
+                            resource_id=str(
+                                raw_args.get("flag_key")
+                                or raw_args.get("code_change_id")
+                                or raw_args.get("experiment_id")
+                                or tool_name
+                            ),
+                            environment_name=env_name,
+                            flagsmith_client=ctx.flagsmith_client,
+                        )
+                    except AgentHaltedError as exc:
+                        await self._emit_step(
+                            state,
+                            "agent.tool_proposed",
+                            {
+                                "tool_name": tool_name,
+                                "args_redacted": redact_dict(raw_args),
+                                "policy_category": category.value,
+                            },
+                        )
+                        await self._emit_step(
+                            state,
+                            "policy.evaluated",
+                            {
+                                "tool_name": tool_name,
+                                "policy_category": category.value,
+                                "action_hash": None,
+                                "decision": "halted",
+                            },
+                        )
+                        contents.append(
+                            {
+                                "role": "user",
+                                "parts": [
+                                    {
+                                        "function_response": {
+                                            "name": tool_name,
+                                            "response": {
+                                                "error": "AGENT_HALTED",
+                                                "message": exc.message,
+                                            },
+                                        }
+                                    }
+                                ],
+                            }
+                        )
+                        return {
+                            "conversation_contents": contents,
+                            "pending_tool_calls": remaining,
+                            "approved_tool_calls": [],
+                            "queued_approval": None,
+                        }
+
+                # 6. Target scope cross-check (Sec 4.4 Layer 3)
                 scope_warning = _check_scope_violation(tool_name, raw_args, context_scope)
                 if scope_warning is not None and category in (PolicyCategory.B, PolicyCategory.C):
                     category = PolicyCategory.C
@@ -682,16 +748,14 @@ class ReleaseGuardSupervisor:
                 "tool_results": results,
             }
 
-        async def create_approval_and_interrupt(state: SupervisorState) -> dict[str, Any]:
+        async def create_approval(state: SupervisorState) -> dict[str, Any]:
             queued = dict(state.get("queued_approval") or {})
             tool_name = str(queued["name"])
             raw_args = dict(queued.get("args") or {})
             env_name = queued.get("environment_name")
             scope_warning = queued.get("scope_warning")
-            contents = list(state.get("conversation_contents") or [])
-            results = list(state.get("tool_results") or [])
 
-            # Persist pending Approval + update AgentTask status BEFORE calling interrupt()
+            # Persist pending Approval + update AgentTask status BEFORE entering interrupt() node
             async with self.session_factory() as session:
                 ctx = self._make_tool_context(session, state)
                 res_type, res_id, expected_pre, env_states = await capture_expected_precondition(
@@ -760,7 +824,24 @@ class ReleaseGuardSupervisor:
                 approval_payload,
             )
 
-            # Suspend execution cleanly and wait for Command(resume=...)
+            return {
+                "queued_approval": None,
+                "pending_approval_payload": approval_payload,
+                "pending_approval_tool": {
+                    "name": tool_name,
+                    "args": raw_args,
+                },
+            }
+
+        async def await_approval_interrupt(state: SupervisorState) -> dict[str, Any]:
+            approval_payload = dict(state.get("pending_approval_payload") or {})
+            pending_tool = dict(state.get("pending_approval_tool") or {})
+            tool_name = str(pending_tool.get("name") or "")
+            raw_args = dict(pending_tool.get("args") or {})
+            contents = list(state.get("conversation_contents") or [])
+            results = list(state.get("tool_results") or [])
+
+            # Suspend execution in this side-effect-free node so Command(resume=...) never re-creates Approvals
             resume_data: Any = interrupt(approval_payload)
             if not isinstance(resume_data, dict):
                 resume_data = {"decision": str(resume_data)}
@@ -797,6 +878,8 @@ class ReleaseGuardSupervisor:
                     return {
                         "conversation_contents": contents,
                         "queued_approval": None,
+                        "pending_approval_payload": None,
+                        "pending_approval_tool": None,
                         "approved_tool_calls": [],
                         "tool_results": results,
                         "status": "running",
@@ -805,16 +888,19 @@ class ReleaseGuardSupervisor:
                 # Direct LangGraph resume in tests where PolicyEngine hasn't executed yet
                 return {
                     "queued_approval": None,
+                    "pending_approval_payload": None,
+                    "pending_approval_tool": None,
                     "approved_tool_calls": [
                         {
                             "name": tool_name,
                             "args": raw_args,
-                            "category": approval_payload["policy_category"],
+                            "category": approval_payload.get("policy_category", "C"),
                         }
                     ],
                     "status": "running",
                 }
 
+            remaining_pending = list(state.get("pending_tool_calls") or [])
             if decision == "drift":
                 drift_out = {
                     "status": "aborted_due_to_live_state_drift",
@@ -829,31 +915,49 @@ class ReleaseGuardSupervisor:
                         ],
                     }
                 )
-                return {
-                    "conversation_contents": contents,
-                    "queued_approval": None,
-                    "approved_tool_calls": [],
-                    "status": "running",
+            else:
+                # Rejected or expired: inform Gemini without retrying the rejected action
+                comment = str(resume_data.get("comment") or "Rejected by human operator.")
+                rej_out = {
+                    "status": "rejected_by_human",
+                    "message": (
+                        f"Human operator rejected '{tool_name}': {comment}. "
+                        "Do NOT retry this rejected mutation; summarize cleanly for the user."
+                    ),
                 }
+                contents.append(
+                    {
+                        "role": "user",
+                        "parts": [{"function_response": {"name": tool_name, "response": rej_out}}],
+                    }
+                )
 
-            # Rejected or expired: inform Gemini without retrying the rejected action
-            comment = str(resume_data.get("comment") or "Rejected by human operator.")
-            rej_out = {
-                "status": "rejected_by_human",
-                "message": (
-                    f"Human operator rejected '{tool_name}': {comment}. "
-                    "Do NOT retry this rejected mutation; summarize cleanly for the user."
-                ),
-            }
-            contents.append(
-                {
-                    "role": "user",
-                    "parts": [{"function_response": {"name": tool_name, "response": rej_out}}],
-                }
-            )
+            for rem in remaining_pending:
+                rem_name = str(rem.get("name") or "")
+                if rem_name:
+                    contents.append(
+                        {
+                            "role": "user",
+                            "parts": [
+                                {
+                                    "function_response": {
+                                        "name": rem_name,
+                                        "response": {
+                                            "status": "skipped",
+                                            "reason": f"Skipped following non-approval of '{tool_name}'.",
+                                        },
+                                    }
+                                }
+                            ],
+                        }
+                    )
+
             return {
                 "conversation_contents": contents,
+                "pending_tool_calls": [],
                 "queued_approval": None,
+                "pending_approval_payload": None,
+                "pending_approval_tool": None,
                 "approved_tool_calls": [],
                 "status": "running",
             }
@@ -875,7 +979,7 @@ class ReleaseGuardSupervisor:
 
         def after_policy_gate(state: SupervisorState) -> str:
             if state.get("queued_approval") is not None:
-                return "create_approval_and_interrupt"
+                return "create_approval"
             if state.get("approved_tool_calls"):
                 return "tool_executor"
             if state.get("pending_tool_calls"):
@@ -898,7 +1002,8 @@ class ReleaseGuardSupervisor:
         builder.add_node("specialist_llm", specialist_llm)
         builder.add_node("policy_gate", policy_gate)
         builder.add_node("tool_executor", tool_executor)
-        builder.add_node("create_approval_and_interrupt", create_approval_and_interrupt)
+        builder.add_node("create_approval", create_approval)
+        builder.add_node("await_approval_interrupt", await_approval_interrupt)
         builder.add_node("finalize_response", finalize_response)
 
         builder.add_edge(START, "supervisor_router")
@@ -916,11 +1021,12 @@ class ReleaseGuardSupervisor:
             after_policy_gate,
             {
                 "tool_executor": "tool_executor",
-                "create_approval_and_interrupt": "create_approval_and_interrupt",
+                "create_approval": "create_approval",
                 "policy_gate": "policy_gate",
                 "specialist_llm": "specialist_llm",
             },
         )
+        builder.add_edge("create_approval", "await_approval_interrupt")
         builder.add_conditional_edges(
             "tool_executor",
             after_tool_executor,
@@ -930,7 +1036,7 @@ class ReleaseGuardSupervisor:
             },
         )
         builder.add_conditional_edges(
-            "create_approval_and_interrupt",
+            "await_approval_interrupt",
             after_interrupt,
             {
                 "tool_executor": "tool_executor",
@@ -954,7 +1060,10 @@ class ReleaseGuardSupervisor:
         user_id: uuid.UUID | None = None,
     ) -> dict[str, Any]:
         """Run a new LangGraph task until completion or Category B/C interrupt."""
-        config = {"configurable": {"thread_id": thread_id}}
+        config = {
+            "configurable": {"thread_id": thread_id},
+            "recursion_limit": max(60, MAX_ITERATIONS * 6),
+        }
         initial_state: SupervisorState = {
             "task_id": str(task_id),
             "session_id": str(session_id),
@@ -964,6 +1073,15 @@ class ReleaseGuardSupervisor:
             "specialist_hint": specialist_hint,
             "context_scope": dict(context_scope or {}),
             "conversation_contents": [],
+            "pending_tool_calls": [],
+            "approved_tool_calls": [],
+            "queued_approval": None,
+            "pending_approval_payload": None,
+            "pending_approval_tool": None,
+            "tool_results": [],
+            "iteration_count": 0,
+            "final_response": None,
+            "error_message": None,
             "token_usage": {"prompt_tokens": 0, "candidate_tokens": 0, "total_tokens": 0},
         }
         return await self._execute_and_sync_db(
@@ -982,7 +1100,10 @@ class ReleaseGuardSupervisor:
         resume_payload: dict[str, Any],
     ) -> dict[str, Any]:
         """Resume a paused LangGraph thread via Command(resume=...)."""
-        config = {"configurable": {"thread_id": thread_id}}
+        config = {
+            "configurable": {"thread_id": thread_id},
+            "recursion_limit": max(60, MAX_ITERATIONS * 6),
+        }
         return await self._execute_and_sync_db(
             task_id=task_id,
             session_id=session_id,
@@ -1051,9 +1172,25 @@ class ReleaseGuardSupervisor:
                     task.status = AgentTaskStatus.FAILED
                     task.error_message = err
                     task.completed_at = utcnow()
-                    await sse_bus.publish(
-                        task_id, "task.failed", {"error": err}, session=session, commit=True
+                exe_row = (
+                    await session.execute(
+                        sa_select(AgentExecution)
+                        .where(AgentExecution.agent_task_id == task_id)
+                        .limit(1)
                     )
+                ).scalar_one_or_none()
+                if exe_row is not None and exe_row.status not in TERMINAL_EXECUTION_STATES:
+                    await AgentExecutionService.transition_execution(
+                        session,
+                        exe_row,
+                        AgentExecutionStatus.FAILED,
+                        stage="failed",
+                        activity=err[:180],
+                        error_message=err,
+                    )
+                await sse_bus.publish(
+                    task_id, "task.failed", {"error": err}, session=session, commit=True
+                )
             return {"status": "failed", "error": err}
         except Exception as exc:  # noqa: BLE001
             err = scrub_secrets(str(exc))
@@ -1063,9 +1200,25 @@ class ReleaseGuardSupervisor:
                     task.status = AgentTaskStatus.FAILED
                     task.error_message = err
                     task.completed_at = utcnow()
-                    await sse_bus.publish(
-                        task_id, "task.failed", {"error": err}, session=session, commit=True
+                exe_row = (
+                    await session.execute(
+                        sa_select(AgentExecution)
+                        .where(AgentExecution.agent_task_id == task_id)
+                        .limit(1)
                     )
+                ).scalar_one_or_none()
+                if exe_row is not None and exe_row.status not in TERMINAL_EXECUTION_STATES:
+                    await AgentExecutionService.transition_execution(
+                        session,
+                        exe_row,
+                        AgentExecutionStatus.FAILED,
+                        stage="failed",
+                        activity=err[:180],
+                        error_message=err,
+                    )
+                await sse_bus.publish(
+                    task_id, "task.failed", {"error": err}, session=session, commit=True
+                )
             return {"status": "failed", "error": err}
 
         # Check if graph paused on interrupt()

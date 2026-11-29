@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
 from app.integrations.flagsmith_client import FlagsmithAPIError
 from app.services.flagsmith_audit import (
     clear_flagsmith_audit_cache,

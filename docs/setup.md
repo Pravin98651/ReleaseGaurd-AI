@@ -42,7 +42,7 @@ Paste `SECRET_KEY` and `ENCRYPTION_KEY` into `.env`.
 | `GEMINI_MODEL` | Default `gemini-3.5-flash-lite` (editable at runtime in `/settings`; live fallback automatically tries `gemini-3.5-flash-lite` -> `gemini-3.8-flash` -> `gemini-3.1-flash-lite` if a model is overloaded or deprecated) |
 | `EVENT_INGEST_KEY` | Shared secret sent in `X-Ingest-Key` by `demo-app/backend` (`RELEASEGUARD_INGEST_KEY`); default placeholder fails startup in `APP_ENV=production` |
 | `REQUIRE_AUTH` | Require Control Plane sign-in (`false` allowed in dev; enforced `true` when `APP_ENV=production`) |
-| `AUTH_SESSION_TTL_SECONDS` | Operator session TTL in seconds (default `28800`) |
+| `AUTH_SESSION_TTL_SECONDS` | Operator session TTL in seconds (default `86400`) |
 | `AUTH_OPERATOR_EMAIL` / `AUTH_OPERATOR_PASSWORD` | Bootstrap operator credentials (optional password enables initial sign-in) |
 | `GITHUB_PAT` | *(Optional)* Personal Access Token bootstrapped into encrypted storage on startup |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | *(Optional)* GitHub OAuth App credentials for `/settings` OAuth flow |
@@ -72,7 +72,7 @@ Paste `SECRET_KEY` and `ENCRYPTION_KEY` into `.env`.
 1. Create a Flagsmith project (e.g., `NovaShop`) with environments `development`, `staging`, and `production`.
 2. Create an Organisation API Key (**Settings -> API Keys**) and note your numeric **Project ID** and each environment's **API Key**.
 3. Connect Flagsmith in `.env` or via `http://localhost:3000/settings`.
-4. **Management API vs. Flagsmith CLI**: ReleaseGuard's backend integrates directly with the **Flagsmith Management API** (`/api/v1/...` authenticated with `FLAGSMITH_ORG_TOKEN`) for flag/segment/version mutations and the **Flagsmith Edge Flags API** (`/api/v1/` with environment keys) for flag evaluation. The **Flagsmith CLI** is **not required** by ReleaseGuard or `demo-app` (operators may optionally use it for their own CI/CD or local project workflows).
+4. **Management API, Edge API, CLI v2, and Official MCP:** ReleaseGuard integrates with Flagsmith across all three surfaces via `FlagsmithGateway` (`backend/app/integrations/flagsmith_gateway.py`): Flagsmith Management & Edge REST APIs (default), the bundled read-only `flagsmith` v2.0.0 CLI (`backend/Dockerfile`, optional outside Docker), and the hosted Official Flagsmith MCP Server (`https://mcp.flagsmith.com`).
 5. **Feature Versioning v1 & v2**: ReleaseGuard automatically detects `use_v2_feature_versioning` per environment and handles both legacy `/featurestates/` and v2 `/versions/` + `publish/` lifecycles.
 6. **Capability Probe**: ReleaseGuard probes `/api/v1/environments/{env_key}/experiments/`. If unavailable (`403`/`404`), it activates `tracked_event_fallback` automatically using real events sent to `/api/v1/events/ingest`.
 
@@ -138,25 +138,24 @@ Services started:
 ## 6. Running All Verification Suites
 
 ```powershell
-# 1. ReleaseGuard Backend lint & 76 tests (unit, API, LangGraph supervisor, RBAC, resilience, Checkout v2 E2E)
-cd backend
-.\.venv\Scripts\ruff.exe check app tests
-.\.venv\Scripts\pytest.exe -v
+# 1. ReleaseGuard Backend lint & tests (unit, API, LangGraph supervisor, RBAC, resilience, Checkout v2 E2E)
+backend\.venv\Scripts\ruff.exe check backend/app backend/tests backend/scripts demo-app
+backend\.venv\Scripts\pytest.exe -q backend/tests
 
-# 2. NovaShop Demo App lint & 12 tests
-cd ..\demo-app
-..\backend\.venv\Scripts\ruff.exe check backend tests
-..\backend\.venv\Scripts\pytest.exe -v tests
+# 2. NovaShop Demo App tests
+$env:PYTHONPATH = "demo-app/backend"
+backend\.venv\Scripts\pytest.exe -q demo-app/tests
 
-# 3. ReleaseGuard Frontend tests, typecheck, lint & production build (15 App Router build routes)
-cd ..\frontend
-npm test
+# 3. ReleaseGuard Frontend typegen, typecheck, lint, Vitest & production build
+cd frontend
+npx next typegen
 npx tsc --noEmit
 npm run lint
+npx vitest run
 npm run build
 
-# 4. NovaShop Demo Frontend lint & production build
+# 4. NovaShop Demo Frontend typecheck & lint
 cd ..\demo-app\frontend
+npx tsc --noEmit
 npm run lint
-npm run build
 ```

@@ -7,10 +7,6 @@ import logging
 from datetime import timedelta
 
 import pytest
-from cryptography.fernet import Fernet
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.core.config import get_settings
 from app.core.database import utcnow
 from app.core.logging import SecretScrubbingFilter
@@ -50,6 +46,9 @@ from app.services.policy_engine import (
     classify_action,
     is_production_environment,
 )
+from cryptography.fernet import Fernet
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 def test_fernet_encryption_token_hint_and_action_hash() -> None:

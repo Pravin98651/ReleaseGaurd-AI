@@ -356,7 +356,8 @@ class ReleaseReadinessService:
                 a
                 for a in current_approvals
                 if a.status == ApprovalStatus.EXECUTED
-                and (a.decided_by_id is None or a.decided_by_id != a.requested_by_id)
+                and a.decided_by_id is not None
+                and (a.requested_by_id is None or a.decided_by_id != a.requested_by_id)
             ),
             None,
         )

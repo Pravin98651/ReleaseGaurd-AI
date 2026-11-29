@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.agents.supervisor import route_specialist
 from app.agents.tools import FLAG_AGENT_TOOLS, execute_tool_call
 from app.agents.tools.context import ToolExecutionContext
@@ -13,6 +11,7 @@ from app.schemas.tools import validate_tool_args
 from app.services.feature_request_planner import plan_feature_request_from_prompt
 from app.services.flagsmith_service import FlagsmithGovernanceService
 from app.services.policy_engine import PolicyEngine
+from sqlalchemy.ext.asyncio import AsyncSession
 
 
 def test_supervisor_routes_all_six_hackathon_intents() -> None:
@@ -138,11 +137,12 @@ async def test_admin_cannot_self_approve_category_c(
     """Regression test: even ADMIN users must be blocked from self-approving Category C."""
     import uuid
     from datetime import timedelta
-    from httpx import ASGITransport, AsyncClient
+
     from app.core.database import utcnow
     from app.core.security import hash_password
     from app.main import create_app
     from app.models import Approval, ApprovalCategory, ApprovalStatus, User, UserRole
+    from httpx import ASGITransport, AsyncClient
 
     app = create_app(
         engine=async_engine,

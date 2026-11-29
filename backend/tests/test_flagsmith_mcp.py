@@ -6,15 +6,14 @@ import json
 
 import httpx
 import pytest
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.integrations.flagsmith_mcp import (
     FlagsmithMCPError,
     FlagsmithMCPManager,
 )
 from app.models import AuditLog
 from app.services.policy_engine import PolicyViolationError
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 def _make_mcp_transport(

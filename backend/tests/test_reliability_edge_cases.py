@@ -9,8 +9,6 @@ import json
 import uuid
 
 import pytest
-from httpx import ASGITransport, AsyncClient
-
 from app.analytics.bayesian import analyze_experiment_events
 from app.analytics.recommendations import evaluate_recommendation
 from app.main import create_app
@@ -19,6 +17,7 @@ from app.services.dx.github_dx import DXIntegrationError, GitHubWebhookService
 from app.services.dx.reports_notifications import DeveloperNotificationService
 from app.services.policy_engine import PolicyEngine, classify_action
 from app.services.sse_bus import SSEBus
+from httpx import ASGITransport, AsyncClient
 
 
 @pytest.mark.asyncio
@@ -163,6 +162,7 @@ async def test_insufficient_experiment_data_does_not_invent_winner() -> None:
 async def test_expired_approval_blocked_before_execution(db_session) -> None:
     """Expired approval cannot execute production mutations."""
     from datetime import timedelta
+
     from app.core.database import utcnow
     from app.core.security import compute_action_hash
     from app.models import Approval, ApprovalCategory, ApprovalStatus

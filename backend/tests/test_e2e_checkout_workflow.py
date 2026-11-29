@@ -10,11 +10,10 @@ from typing import Any
 
 import httpx
 import pytest
-from httpx import ASGITransport
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-
 from app.core.config import get_settings
 from app.main import bootstrap_workspace_defaults, create_app
+from httpx import ASGITransport
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 CHECKOUT_BASE_CODE = '''"""Checkout pricing module."""
 

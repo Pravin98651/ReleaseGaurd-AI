@@ -49,7 +49,9 @@ Open `http://localhost:3001` in your browser. Use the **Simulator Bar** (`Run 12
 
 ### 3. Run Demo Test Suite
 ```powershell
-& "c:\Projects\ReleaseGuard AI\backend\.venv\Scripts\pytest.exe" demo-app/tests -v
+# Run from repository root
+$env:PYTHONPATH = "demo-app/backend"
+backend\.venv\Scripts\pytest.exe -q demo-app/tests
 ```
 
 ## Sample `checkout-v2` PR Showcase

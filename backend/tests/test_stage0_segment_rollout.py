@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.models import (
     FeatureFlag,
     FlagType,
     ProgressiveRolloutStage,
 )
 from app.services.progressive_delivery.rollout_service import ProgressiveDeliveryService
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 @pytest.mark.asyncio

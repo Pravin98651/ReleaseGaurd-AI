@@ -568,55 +568,13 @@ class ProgressiveDeliveryService:
         stage1 = stages[0]
 
         if is_production_environment(rollout.environment):
-            # Require human authorization before activating Stage 1 in production
-            payload = {
-                "rollout_id": str(rollout.id),
-                "rollout_key": rollout.rollout_key,
-                "stage_number": stage1.stage_number,
-                "target_percentage": stage1.target_percentage,
-                "environment": rollout.environment,
-            }
-            approval = Approval(
-                release_id=rollout.release_id,
-                requested_by_id=actor_id,
-                policy_category=ApprovalCategory.C,
-                action_type="progressive_rollout_activate_stage",
-                target_resource_type="progressive_rollout",
-                target_resource_id=str(rollout.id),
-                environment_name=rollout.environment,
-                title=f"Authorize Production Rollout {rollout.rollout_key} Stage 1 ({stage1.target_percentage}%)",
-                rationale=f"Production progressive rollout start for {rollout.feature_flag_key}.",
-                action_payload=payload,
-                expected_precondition={"rollout_version": rollout.version + 1, "current_percentage": 0},
-                action_hash=compute_action_hash(
-                    "progressive_rollout_activate_stage",
-                    "progressive_rollout",
-                    str(rollout.id),
-                    rollout.environment,
-                    payload,
-                ),
-                idempotency_key=f"rollout:{rollout.id}:s{stage1.stage_number}:v{rollout.version}:{uuid.uuid4().hex[:6]}",
-                status=ApprovalStatus.PENDING,
-                expires_at=utcnow() + timedelta(hours=24),
-            )
-            session.add(approval)
-            await session.flush()
-            stage1.status = ProgressiveStageStatus.AWAITING_APPROVAL
-            stage1.approval_id = approval.id
-            rollout.current_stage_id = stage1.id
-            rollout.status = ProgressiveRolloutStatus.AWAITING_APPROVAL
-            rollout.version += 1
-            await ProgressiveDeliveryService._record_event(
+            return await ProgressiveDeliveryService._request_stage_approval(
                 session,
                 rollout,
-                stage_id=stage1.id,
-                event_type="approval_requested",
+                stage1,
                 actor_id=actor_id,
-                actor_type=ActorType.USER,
-                message=f"Production authorization requested for Stage 1 ({stage1.target_percentage}%).",
-                data={"approval_id": str(approval.id)},
+                rationale=f"Production progressive rollout start for {rollout.feature_flag_key}.",
             )
-            return rollout
 
         return await ProgressiveDeliveryService._activate_stage(
             session,
@@ -627,6 +585,77 @@ class ProgressiveDeliveryService:
         )
 
     @staticmethod
+    async def _request_stage_approval(
+        session: AsyncSession,
+        rollout: ProgressiveRollout,
+        stage: ProgressiveRolloutStage,
+        *,
+        actor_id: uuid.UUID | None = None,
+        rationale: str | None = None,
+    ) -> ProgressiveRollout:
+        """Create a Category C approval request before mutating a production Flagsmith stage."""
+        payload = {
+            "rollout_id": str(rollout.id),
+            "rollout_key": rollout.rollout_key,
+            "stage_number": stage.stage_number,
+            "target_percentage": stage.target_percentage,
+            "environment": rollout.environment,
+        }
+        approval = Approval(
+            release_id=rollout.release_id,
+            requested_by_id=actor_id,
+            policy_category=ApprovalCategory.C,
+            action_type="progressive_rollout_activate_stage",
+            target_resource_type="progressive_rollout",
+            target_resource_id=str(rollout.id),
+            environment_name=rollout.environment,
+            title=(
+                f"Authorize Production Rollout {rollout.rollout_key} "
+                f"Stage {stage.stage_number} ({stage.target_percentage}%)"
+            ),
+            rationale=rationale
+            or f"Production progressive rollout Stage {stage.stage_number} for {rollout.feature_flag_key}.",
+            action_payload=payload,
+            expected_precondition={
+                "rollout_version": rollout.version + 1,
+                "current_percentage": rollout.current_percentage,
+            },
+            action_hash=compute_action_hash(
+                "progressive_rollout_activate_stage",
+                "progressive_rollout",
+                str(rollout.id),
+                rollout.environment,
+                payload,
+            ),
+            idempotency_key=(
+                f"rollout:{rollout.id}:s{stage.stage_number}:v{rollout.version}:{uuid.uuid4().hex[:6]}"
+            ),
+            status=ApprovalStatus.PENDING,
+            expires_at=utcnow() + timedelta(hours=24),
+        )
+        session.add(approval)
+        await session.flush()
+        stage.status = ProgressiveStageStatus.AWAITING_APPROVAL
+        stage.approval_id = approval.id
+        rollout.current_stage_id = stage.id
+        rollout.status = ProgressiveRolloutStatus.AWAITING_APPROVAL
+        rollout.version += 1
+        await ProgressiveDeliveryService._record_event(
+            session,
+            rollout,
+            stage_id=stage.id,
+            event_type="approval_requested",
+            actor_id=actor_id,
+            actor_type=ActorType.USER if actor_id else ActorType.SYSTEM,
+            message=(
+                f"Production authorization requested for Stage {stage.stage_number} "
+                f"({stage.target_percentage}%)."
+            ),
+            data={"approval_id": str(approval.id), "stage_number": stage.stage_number},
+        )
+        return rollout
+
+    @staticmethod
     async def _activate_stage(
         session: AsyncSession,
         rollout: ProgressiveRollout,
@@ -635,6 +664,17 @@ class ProgressiveDeliveryService:
         actor_id: uuid.UUID | None = None,
         flagsmith_client: Any | None = None,
     ) -> ProgressiveRollout:
+        from app.services.policy_engine import PolicyEngine
+
+        await PolicyEngine.assert_agent_governance_allows_mutation(
+            session,
+            action_type="progressive_rollout_activate_stage",
+            actor_id=str(actor_id) if actor_id else None,
+            resource_type="progressive_rollout",
+            resource_id=str(rollout.id),
+            environment_name=rollout.environment,
+            flagsmith_client=flagsmith_client,
+        )
         now = utcnow()
         await ProgressiveDeliveryService._apply_flagsmith_stage(
             session,
@@ -929,6 +969,18 @@ class ProgressiveDeliveryService:
             rollout.status = ProgressiveRolloutStatus.COMPLETED
             rollout.completed_at = utcnow()
             return rollout
+
+        if is_production_environment(rollout.environment):
+            return await ProgressiveDeliveryService._request_stage_approval(
+                session,
+                rollout,
+                next_stage,
+                actor_id=actor_id,
+                rationale=(
+                    f"Production progressive rollout advance to Stage {next_stage.stage_number} "
+                    f"({next_stage.target_percentage}%) for {rollout.feature_flag_key}."
+                ),
+            )
 
         return await ProgressiveDeliveryService._activate_stage(
             session,

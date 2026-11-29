@@ -56,7 +56,7 @@ def is_auth_required(request: Request) -> bool:
 
 
 def extract_auth_token(request: Request) -> str | None:
-    """Extract bearer token from Authorization header, HttpOnly cookie, or SSE query token."""
+    """Extract bearer token from Authorization header, HttpOnly cookie, or SSE /stream query token."""
     auth_header = request.headers.get("Authorization") or ""
     if auth_header.lower().startswith("bearer "):
         tok = auth_header[7:].strip()
@@ -65,9 +65,10 @@ def extract_auth_token(request: Request) -> str | None:
     cookie_tok = request.cookies.get(AUTH_COOKIE_NAME)
     if cookie_tok and cookie_tok.strip():
         return cookie_tok.strip()
-    query_tok = request.query_params.get("token")
-    if query_tok and query_tok.strip():
-        return query_tok.strip()
+    if request.url.path.endswith("/stream"):
+        query_tok = request.query_params.get("token")
+        if query_tok and query_tok.strip():
+            return query_tok.strip()
     return None
 
 
@@ -284,29 +285,35 @@ async def build_flagsmith_client(
     session: AsyncSession,
     org_token: str | None = None,
 ) -> FlagsmithClient:
-    """Build FlagsmithClient from explicit/DB/env token and test-only `app.state.flagsmith_transport`."""
+    """Build FlagsmithClient honoring active Cloud vs self-hosted profile and test transports."""
+    from app.integrations.flagsmith_cli import resolve_flagsmith_profile
+
     cfg = get_settings()
+    profile = resolve_flagsmith_profile(cfg)
     transport = _resolve_test_transport(app, "flagsmith_transport")
     resolved_token = org_token
     if resolved_token is None:
-        stmt = (
-            select(IntegrationConnection)
-            .where(
-                IntegrationConnection.provider == IntegrationProvider.FLAGSMITH,
-                IntegrationConnection.status == IntegrationStatus.CONNECTED,
-            )
-            .order_by(IntegrationConnection.updated_at.desc())
-            .limit(1)
-        )
-        conn = (await session.execute(stmt)).scalar_one_or_none()
-        if conn is not None and conn.access_token_encrypted and conn.access_token_encrypted != "revoked":
-            resolved_token = decrypt_token(conn.access_token_encrypted)
+        if profile["deployment_mode"] == "self_hosted" and profile["org_token"]:
+            resolved_token = profile["org_token"]
         else:
-            resolved_token = cfg.FLAGSMITH_ORG_TOKEN.strip() or None
+            stmt = (
+                select(IntegrationConnection)
+                .where(
+                    IntegrationConnection.provider == IntegrationProvider.FLAGSMITH,
+                    IntegrationConnection.status == IntegrationStatus.CONNECTED,
+                )
+                .order_by(IntegrationConnection.updated_at.desc())
+                .limit(1)
+            )
+            conn = (await session.execute(stmt)).scalar_one_or_none()
+            if conn is not None and conn.access_token_encrypted and conn.access_token_encrypted != "revoked":
+                resolved_token = decrypt_token(conn.access_token_encrypted)
+            else:
+                resolved_token = profile["org_token"] or None
     return FlagsmithClient(
         org_token=resolved_token,
-        api_url=cfg.FLAGSMITH_API_URL,
-        edge_api_url=cfg.FLAGSMITH_EDGE_API_URL,
+        api_url=profile["api_url"],
+        edge_api_url=profile["edge_api_url"],
         transport=transport,
     )
 
@@ -378,11 +385,14 @@ def build_supervisor(app: FastAPI, model_override: str | None = None) -> Release
             if gh_transport is not None
             else None
         )
+        from app.integrations.flagsmith_cli import resolve_flagsmith_profile
+
+        fs_profile = resolve_flagsmith_profile(cfg)
         fs_client = (
             FlagsmithClient(
-                org_token=cfg.FLAGSMITH_ORG_TOKEN or "mock",
-                api_url=cfg.FLAGSMITH_API_URL,
-                edge_api_url=cfg.FLAGSMITH_EDGE_API_URL,
+                org_token=fs_profile["org_token"] or "mock",
+                api_url=fs_profile["api_url"],
+                edge_api_url=fs_profile["edge_api_url"],
                 transport=fs_transport,
             )
             if fs_transport is not None

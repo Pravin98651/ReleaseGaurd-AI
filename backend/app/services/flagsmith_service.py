@@ -7,14 +7,12 @@ import hashlib
 import logging
 import random
 import shutil
-import subprocess
-import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
 from fastapi import FastAPI
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.tools.context import ToolExecutionContext
@@ -22,7 +20,6 @@ from app.core.config import get_settings
 from app.core.database import ensure_utc, utcnow
 from app.integrations.flagsmith_client import FlagsmithAPIError, FlagsmithClient
 from app.models import (
-    AnalyticsMode,
     Approval,
     ApprovalStatus,
     AuditLog,
@@ -31,10 +28,8 @@ from app.models import (
     ExperimentEventType,
     ExperimentStatus,
     FeatureFlag,
-    FlagType,
     ProgressiveRollout,
     ProgressiveRolloutStatus,
-    Release,
 )
 
 logger = logging.getLogger("releaseguard.flagsmith_governance")
@@ -333,13 +328,16 @@ class FlagsmithGovernanceService:
         """Evaluate an operational/capability flag from Flagsmith Edge with explicit safe default."""
         default_enabled, safe_val = get_flag_safe_default(flag_key)
         cfg = get_settings()
+        from app.integrations.flagsmith_cli import resolve_flagsmith_profile
+
+        profile = resolve_flagsmith_profile(cfg)
         env_key = (
-            cfg.FLAGSMITH_DEV_ENV_KEY
-            or cfg.FLAGSMITH_STAGING_ENV_KEY
-            or cfg.FLAGSMITH_PROD_ENV_KEY
+            profile["dev_env_key"]
+            or profile["staging_env_key"]
+            or profile["prod_env_key"]
             or ""
         ).strip()
-        if not env_key or not cfg.FLAGSMITH_ORG_TOKEN.strip():
+        if not env_key or not profile["org_token"]:
             return {
                 "flag_key": flag_key,
                 "enabled": default_enabled,
@@ -350,9 +348,9 @@ class FlagsmithGovernanceService:
         try:
             transport = getattr(app.state, "flagsmith_transport", None) if app else None
             client = FlagsmithClient(
-                org_token=cfg.FLAGSMITH_ORG_TOKEN.strip(),
-                api_url=cfg.FLAGSMITH_API_URL,
-                edge_api_url=cfg.FLAGSMITH_EDGE_API_URL,
+                org_token=profile["org_token"],
+                api_url=profile["api_url"],
+                edge_api_url=profile["edge_api_url"],
                 transport=transport,
             )
             edge_flags = await client.get_edge_flags(env_key)
@@ -679,8 +677,10 @@ class FlagsmithGovernanceService:
         deduplicated_skipped = 0
         observed_assignments: dict[str, int] = {}
         execution_logs: list[str] = [
-            f"Starting harness batch={batch_id} scenario={scenario} seed={seed} "
-            f"start_index={start_index} total_identities={total_identities} env={env_name}"
+            (
+                f"Starting harness batch={batch_id} scenario={scenario} seed={seed} "
+                f"start_index={start_index} total_identities={total_identities} env={env_name}"
+            )
         ]
         now = utcnow()
         sem = asyncio.Semaphore(8)

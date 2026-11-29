@@ -7,6 +7,7 @@ flag-guarded implementation & progressive rollout plan backed by ReleaseOrchestr
 from __future__ import annotations
 
 import json
+import logging
 import re
 import uuid
 from typing import Any
@@ -28,6 +29,8 @@ from app.models import (
 )
 from app.services.policy_engine import PolicyEngine
 from app.services.release_orchestrator import ReleaseOrchestrator
+
+logger = logging.getLogger("releaseguard.feature_request_planner")
 
 
 class FeatureRequestPlanResult(BaseModel):
@@ -171,8 +174,8 @@ async def plan_feature_request_from_prompt(
                     treatment_var = re.sub(r"[^a-z0-9_]", "_", raw_trt.lower()).strip("_") or treatment_var
                     if parsed.get("flag_type") in ("STANDARD", "MULTIVARIATE"):
                         flag_type = str(parsed["flag_type"])
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Gemini feature request planner fallback triggered: %s", exc)
 
     plan = FeatureRequestPlanResult(
         prompt=clean_prompt,

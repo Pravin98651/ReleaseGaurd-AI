@@ -130,7 +130,12 @@ export async function fetchRecommendations(
 
 export async function fetchSearchResults(
   baseUrl: string,
-  params: { q: string; user_id: string },
+  params: {
+    q: string;
+    user_id: string;
+    subscription_plan?: string;
+    user_type?: string;
+  },
 ): Promise<{
   flag_key: string;
   variation_key: string;
@@ -140,6 +145,8 @@ export async function fetchSearchResults(
   const url = new URL(`${baseUrl.replace(/\/+$/, "")}/api/search`);
   url.searchParams.set("q", params.q);
   url.searchParams.set("user_id", params.user_id);
+  if (params.subscription_plan) url.searchParams.set("subscription_plan", params.subscription_plan);
+  if (params.user_type) url.searchParams.set("user_type", params.user_type);
   const res = await fetch(url.toString(), { cache: "no-store" });
   if (!res.ok) throw new Error(`Search failed (${res.status})`);
   return res.json();

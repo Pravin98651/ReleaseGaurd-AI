@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import json
 import os
 import re
@@ -10,12 +11,40 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from app.core.config import get_settings
 
 _DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
+_MAX_FILES_PER_PATCH = 50
+_MAX_FILE_BYTES = 512 * 1024
+_MAX_TOTAL_BYTES = 2 * 1024 * 1024
+_DISALLOWED_CONTROL_FILENAMES = frozenset(
+    {
+        "conftest.py",
+        "pyproject.toml",
+        "setup.cfg",
+        "tox.ini",
+        "pytest.ini",
+        "ruff.toml",
+        ".ruff.toml",
+        "sitecustomize.py",
+        "usercustomize.py",
+    }
+)
+_WINDOWS_RESERVED_DEVICES = frozenset(
+    {
+        "con",
+        "prn",
+        "aux",
+        "nul",
+        *(f"com{i}" for i in range(1, 10)),
+        *(f"lpt{i}" for i in range(1, 10)),
+    }
+)
 _JS_TS_EXTS = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"})
 _JS_EXEC_EXTS = frozenset({".js", ".mjs", ".cjs"})
 _BINARY_EXTENSIONS = frozenset(
@@ -176,10 +205,20 @@ def _validate_relative_path(raw_path: str, temp_root: Path) -> tuple[bool, str, 
     if not raw_path or "\x00" in raw_path:
         return False, "Empty or null-byte path.", None
 
+    unquoted = unquote(unquote(raw_path))
+    if "\x00" in unquoted:
+        return False, f"Encoded null byte rejected: '{raw_path}'.", None
+
     cleaned = raw_path.replace("\\", "/")
-    lower_cleaned = cleaned.lower()
-    if "%2e%2e" in lower_cleaned or "%2f" in lower_cleaned or "%5c" in lower_cleaned:
+    cleaned_decoded = unquoted.replace("\\", "/")
+    if cleaned != cleaned_decoded and (
+        ".." in cleaned_decoded or cleaned_decoded.startswith("/") or _DRIVE_PREFIX_RE.match(cleaned_decoded)
+    ):
         return False, f"Encoded path traversal rejected: '{raw_path}'.", None
+
+    lower_cleaned = cleaned.lower()
+    if "%2e" in lower_cleaned or "%2f" in lower_cleaned or "%5c" in lower_cleaned:
+        return False, f"Percent-encoded path rejected: '{raw_path}'.", None
     if cleaned.startswith("/") or _DRIVE_PREFIX_RE.match(cleaned):
         return False, f"Absolute path rejected: '{raw_path}'.", None
 
@@ -187,14 +226,19 @@ def _validate_relative_path(raw_path: str, temp_root: Path) -> tuple[bool, str, 
     if not parts:
         return False, f"Invalid empty relative path: '{raw_path}'.", None
 
-    for part in parts:
+    for idx, part in enumerate(parts):
         if part in (".", ".."):
             return False, f"Path traversal component rejected in '{raw_path}'.", None
         lower = part.lower()
-        if lower == ".git":
-            return False, f".git path access rejected in '{raw_path}'.", None
+        stem = lower.split(".", 1)[0]
+        if stem in _WINDOWS_RESERVED_DEVICES:
+            return False, f"Reserved device filename rejected in '{raw_path}'.", None
+        if lower in {".git", ".github"}:
+            return False, f"Protected repository control path '{part}' rejected in '{raw_path}'.", None
         if lower == ".env" or lower.startswith(".env."):
             return False, f".env file access rejected in '{raw_path}'.", None
+        if idx == len(parts) - 1 and lower in _DISALLOWED_CONTROL_FILENAMES:
+            return False, f"Untrusted config/hook file '{part}' rejected in sandbox.", None
 
     root_resolved = temp_root.resolve()
     target = temp_root.joinpath(*parts)
@@ -251,25 +295,35 @@ class PatchValidator:
         pytest_ok: bool | None = None
         eslint_ok: bool | None = None
 
-        if expected_head_sha and actual_head_sha and expected_head_sha != actual_head_sha:
-            sha_ok = False
-            overwrite_ok = False
-            checks.append(
-                {
-                    "name": "target_sha_verification",
-                    "status": "failed",
-                    "detail": (
-                        f"Stale PR head SHA: expected {expected_head_sha[:12]}, "
-                        f"actual {actual_head_sha[:12]}."
-                    ),
-                }
-            )
+        if expected_head_sha and actual_head_sha:
+            if expected_head_sha != actual_head_sha:
+                sha_ok = False
+                overwrite_ok = False
+                checks.append(
+                    {
+                        "name": "target_sha_verification",
+                        "status": "failed",
+                        "detail": (
+                            f"Stale PR head SHA: expected {expected_head_sha[:12]}, "
+                            f"actual {actual_head_sha[:12]}."
+                        ),
+                    }
+                )
+            else:
+                checks.append(
+                    {
+                        "name": "target_sha_verification",
+                        "status": "passed",
+                        "detail": f"Verified target head SHA {actual_head_sha[:12]}.",
+                    }
+                )
         elif expected_head_sha or actual_head_sha:
             checks.append(
                 {
                     "name": "target_sha_verification",
-                    "status": "passed",
-                    "detail": f"Verified target head SHA {(actual_head_sha or expected_head_sha or '')[:12]}.",
+                    "status": "skipped",
+                    "detail": "Only one side of target head SHA comparison was available.",
+                    "skipped_reason": "partial sha context",
                 }
             )
 
@@ -286,6 +340,59 @@ class PatchValidator:
                     ),
                 }
             )
+
+        if len(files_diff) + len(tests_list) > _MAX_FILES_PER_PATCH:
+            checks.append(
+                {
+                    "name": "size_limit",
+                    "status": "failed",
+                    "detail": f"Patch touches {len(files_diff) + len(tests_list)} files (limit {_MAX_FILES_PER_PATCH}).",
+                }
+            )
+            return {
+                "validation_status": "failed",
+                "ast_ok": False,
+                "path_safety_ok": False,
+                "overwrite_ok": False,
+                "binary_ok": True,
+                "sha_ok": sha_ok,
+                "ruff_ok": None,
+                "pytest_ok": None,
+                "eslint_ok": None,
+                "checks": checks,
+                "stdout": "",
+                "stderr": f"Patch exceeds maximum file count ({_MAX_FILES_PER_PATCH}).",
+            }
+
+        total_bytes = sum(
+            len(str(item.get("after_code", "")).encode("utf-8", errors="ignore"))
+            for item in files_diff
+        ) + sum(
+            len(str(item.get("content", "")).encode("utf-8", errors="ignore"))
+            for item in tests_list
+        )
+        if total_bytes > _MAX_TOTAL_BYTES:
+            checks.append(
+                {
+                    "name": "size_limit",
+                    "status": "failed",
+                    "detail": f"Patch size {total_bytes} bytes exceeds limit {_MAX_TOTAL_BYTES}.",
+                }
+            )
+            return {
+                "validation_status": "failed",
+                "ast_ok": False,
+                "path_safety_ok": False,
+                "overwrite_ok": False,
+                "binary_ok": True,
+                "sha_ok": sha_ok,
+                "ruff_ok": None,
+                "pytest_ok": None,
+                "eslint_ok": None,
+                "checks": checks,
+                "stdout": "",
+                "stderr": f"Patch exceeds total byte limit ({_MAX_TOTAL_BYTES}).",
+            }
 
         normalized_base: dict[str, str] | None = (
             {k.replace("\\", "/").lstrip("/"): _normalize_newlines(v) for k, v in base_files.items()}
@@ -361,17 +468,19 @@ class PatchValidator:
                                 }
                             )
                             continue
-                        expected_base = _normalize_newlines(before_code)
-                        actual_base = normalized_base[norm_path]
+                        expected_base = _normalize_newlines(before_code).strip("\n")
+                        actual_base = normalized_base[norm_path].strip("\n")
+                        actual_padded = f"\n{actual_base}\n"
+                        expected_padded = f"\n{expected_base}\n"
                         if not expected_base or (
-                            expected_base != actual_base and expected_base not in actual_base
+                            expected_base != actual_base and expected_padded not in actual_padded
                         ):
                             overwrite_ok = False
                             checks.append(
                                 {
                                     "name": f"overwrite_safety:{norm_path}",
                                     "status": "failed",
-                                    "detail": "before_code does not match target file in base snapshot.",
+                                    "detail": "before_code does not match whole-line block in base snapshot.",
                                 }
                             )
                             continue
@@ -386,10 +495,22 @@ class PatchValidator:
                     )
                     continue
 
+                if len(after_code.encode("utf-8", errors="ignore")) > _MAX_FILE_BYTES:
+                    overwrite_ok = False
+                    checks.append(
+                        {
+                            "name": f"size_limit:{norm_path}",
+                            "status": "failed",
+                            "detail": f"File exceeds {_MAX_FILE_BYTES} bytes limit.",
+                        }
+                    )
+                    continue
+
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_text(after_code, encoding="utf-8")
                 written_code_paths.append(dest)
 
+            written_code_rel = {p.relative_to(temp_root).as_posix() for p in written_code_paths}
             for test_item in tests_list:
                 raw_path = str(test_item.get("file_path", ""))
                 content = str(test_item.get("content", ""))
@@ -401,6 +522,18 @@ class PatchValidator:
                             "name": f"path_safety:{raw_path}",
                             "status": "failed",
                             "detail": norm_or_err,
+                        }
+                    )
+                    continue
+                if norm_or_err in written_code_rel or (
+                    normalized_base is not None and norm_or_err in normalized_base
+                ):
+                    overwrite_ok = False
+                    checks.append(
+                        {
+                            "name": f"overwrite_safety:{norm_or_err}",
+                            "status": "failed",
+                            "detail": "Generated test cannot overwrite an existing base or patched file.",
                         }
                     )
                     continue
@@ -503,7 +636,15 @@ class PatchValidator:
                             {"name": f"js_ts_syntax:{rel}", "status": "passed", "detail": detail}
                         )
 
-            # Check 4: Scrubbed subprocess checks (node --check, eslint, ruff, pytest)
+            # Check 4: Scrubbed subprocess checks with shared wall-clock deadline
+            deadline = time.monotonic() + max(1, int(timeout))
+
+            def _remaining_timeout() -> float:
+                rem = deadline - time.monotonic()
+                if rem <= 0.05:
+                    raise subprocess.TimeoutExpired(cmd="patch_validator", timeout=timeout)
+                return rem
+
             if run_linters and js_ts_files:
                 node_bin = shutil.which("node")
                 js_exec_files = [p for p in js_ts_files if p.suffix.lower() in _JS_EXEC_EXTS]
@@ -519,7 +660,7 @@ class PatchValidator:
                                     env=scrubbed_env,
                                     capture_output=True,
                                     text=True,
-                                    timeout=timeout,
+                                    timeout=_remaining_timeout(),
                                 )
                                 stdout_parts.append(proc.stdout)
                                 stderr_parts.append(proc.stderr)
@@ -570,7 +711,7 @@ class PatchValidator:
                             env=scrubbed_env,
                             capture_output=True,
                             text=True,
-                            timeout=timeout,
+                            timeout=_remaining_timeout(),
                         )
                         stdout_parts.append(proc.stdout)
                         stderr_parts.append(proc.stderr)
@@ -613,7 +754,7 @@ class PatchValidator:
                             env=scrubbed_env,
                             capture_output=True,
                             text=True,
-                            timeout=timeout,
+                            timeout=_remaining_timeout(),
                         )
                         stdout_parts.append(proc.stdout)
                         stderr_parts.append(proc.stderr)
@@ -661,7 +802,7 @@ class PatchValidator:
                             env=scrubbed_env,
                             capture_output=True,
                             text=True,
-                            timeout=timeout,
+                            timeout=_remaining_timeout(),
                         )
                         stdout_parts.append(proc.stdout)
                         stderr_parts.append(proc.stderr)
@@ -717,6 +858,12 @@ class PatchValidator:
             "stdout": "\n".join(part for part in stdout_parts if part).strip(),
             "stderr": "\n".join(part for part in stderr_parts if part).strip(),
         }
+
+
+    @classmethod
+    async def validate_async(cls, **kwargs: Any) -> dict[str, Any]:
+        """Run PatchValidator.validate off the asyncio event loop via asyncio.to_thread."""
+        return await asyncio.to_thread(cls.validate, **kwargs)
 
 
 def validate_patch_isolated(

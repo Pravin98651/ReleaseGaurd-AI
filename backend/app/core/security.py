@@ -139,14 +139,39 @@ def sign_oauth_state(
     return f"{b64_payload}.{sig}"
 
 
-def verify_oauth_state(state: str, secret_key: str | None = None) -> dict[str, Any]:
+_OAUTH_CONSUMED_NONCES: dict[str, float] = {}
+
+
+def _prune_consumed_nonces(now_ts: float) -> None:
+    if len(_OAUTH_CONSUMED_NONCES) > 1024:
+        expired = [k for k, exp_ts in _OAUTH_CONSUMED_NONCES.items() if exp_ts <= now_ts]
+        for k in expired:
+            _OAUTH_CONSUMED_NONCES.pop(k, None)
+        while len(_OAUTH_CONSUMED_NONCES) > 1024:
+            oldest_key = next(iter(_OAUTH_CONSUMED_NONCES))
+            _OAUTH_CONSUMED_NONCES.pop(oldest_key, None)
+
+
+def verify_oauth_state(
+    state: str,
+    secret_key: str | None = None,
+    *,
+    consume_nonce: bool = False,
+) -> dict[str, Any]:
     """Verify HMAC-SHA256 OAuth state signature and TTL, returning decoded payload."""
     if not state or "." not in state:
         raise ValueError("Malformed OAuth state parameter.")
     b64_payload, provided_sig = state.split(".", 1)
     key = (secret_key if secret_key is not None else get_settings().SECRET_KEY).encode("utf-8")
-    expected_sig = hmac.new(key, b64_payload.encode("ascii"), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(provided_sig, expected_sig):
+    try:
+        payload_bytes = b64_payload.encode("ascii")
+        expected_sig = hmac.new(key, payload_bytes, hashlib.sha256).hexdigest()
+        sig_ok = hmac.compare_digest(
+            provided_sig.encode("utf-8"), expected_sig.encode("utf-8")
+        )
+    except (UnicodeEncodeError, TypeError) as exc:
+        raise ValueError("Malformed OAuth state signature.") from exc
+    if not sig_ok:
         raise ValueError("Invalid OAuth state signature.")
 
     padded = b64_payload + "=" * (-len(b64_payload) % 4)
@@ -155,9 +180,27 @@ def verify_oauth_state(state: str, secret_key: str | None = None) -> dict[str, A
     except Exception as exc:
         raise ValueError("Corrupted OAuth state payload.") from exc
 
-    exp = int(decoded.get("exp", 0))
-    if time.time() > exp:
+    if not isinstance(decoded, dict):
+        raise ValueError("Corrupted OAuth state payload.")  # noqa: TRY004
+    try:
+        exp = int(decoded.get("exp", 0))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Malformed expiration in OAuth state token.") from exc
+
+    now_ts = time.time()
+    if now_ts > exp:
         raise ValueError("OAuth state token has expired.")
+
+    if consume_nonce:
+        nonce = str(decoded.get("nonce") or "").strip()
+        if not nonce:
+            raise ValueError("OAuth state token missing nonce.")
+        _prune_consumed_nonces(now_ts)
+        prev_exp = _OAUTH_CONSUMED_NONCES.get(nonce)
+        if prev_exp is not None and prev_exp > now_ts:
+            raise ValueError("OAuth state token has already been used.")
+        _OAUTH_CONSUMED_NONCES[nonce] = float(exp)
+
     return decoded
 
 
@@ -166,7 +209,13 @@ def verify_ingest_key(provided_key: str | None, expected_key: str | None = None)
     expected = expected_key if expected_key is not None else get_settings().EVENT_INGEST_KEY
     if not provided_key or not expected:
         return False
-    return hmac.compare_digest(provided_key.strip(), expected.strip())
+    try:
+        return hmac.compare_digest(
+            provided_key.strip().encode("utf-8"),
+            expected.strip().encode("utf-8"),
+        )
+    except (UnicodeEncodeError, TypeError):
+        return False
 
 
 def hash_password(password: str, *, iterations: int = 120_000) -> str:
@@ -232,8 +281,14 @@ def verify_auth_token(token: str, secret_key: str | None = None) -> dict[str, An
         raise ValueError("Malformed authentication token.")
     b64_payload, provided_sig = token.split(".", 1)
     key = (secret_key if secret_key is not None else get_settings().SECRET_KEY).encode("utf-8")
-    expected_sig = hmac.new(key, b64_payload.encode("ascii"), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(provided_sig, expected_sig):
+    try:
+        expected_sig = hmac.new(key, b64_payload.encode("ascii"), hashlib.sha256).hexdigest()
+        sig_ok = hmac.compare_digest(
+            provided_sig.encode("utf-8"), expected_sig.encode("utf-8")
+        )
+    except (UnicodeEncodeError, TypeError) as exc:
+        raise ValueError("Malformed authentication token signature.") from exc
+    if not sig_ok:
         raise ValueError("Invalid authentication token signature.")
 
     padded = b64_payload + "=" * (-len(b64_payload) % 4)
@@ -242,7 +297,13 @@ def verify_auth_token(token: str, secret_key: str | None = None) -> dict[str, An
     except Exception as exc:
         raise ValueError("Corrupted authentication token payload.") from exc
 
-    exp = int(decoded.get("exp", 0))
+    if not isinstance(decoded, dict):
+        raise ValueError("Corrupted authentication token payload.")  # noqa: TRY004
+    try:
+        exp = int(decoded.get("exp", 0))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Malformed expiration in authentication token.") from exc
+
     if time.time() > exp:
         raise ValueError("Authentication session has expired.")
     if not decoded.get("sub"):

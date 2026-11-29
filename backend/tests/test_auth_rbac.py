@@ -7,11 +7,6 @@ from typing import Any
 
 import httpx
 import pytest
-from cryptography.fernet import Fernet
-from httpx import ASGITransport
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-
 from app.core.config import Settings
 from app.core.security import (
     hash_password,
@@ -29,6 +24,10 @@ from app.models import (
     UserRole,
 )
 from app.services.policy_engine import PolicyEngine
+from cryptography.fernet import Fernet
+from httpx import ASGITransport
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 
 def _make_auth_test_app(

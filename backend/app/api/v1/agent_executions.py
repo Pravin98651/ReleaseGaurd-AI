@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +14,7 @@ from app.api.deps import (
     AuthenticatedOperator,
     DBSession,
     DeveloperOperator,
+    resolve_session_factory,
 )
 from app.api.v1.errors import APIException
 from app.models import (
@@ -240,12 +241,16 @@ async def get_execution_metrics(
 
 @agent_executions_router.get("/stream")
 async def stream_all_executions(
+    request: Request,
     _: AuthenticatedOperator,
 ) -> StreamingResponse:
     async def event_generator():
         async for evt in sse_bus.subscribe_workspace():
+            if await request.is_disconnected():
+                break
             if str(evt.get("event_type", "")).startswith("execution.") or evt.get("event_type") in {
                 "keepalive",
+                "heartbeat",
                 "workspace.connected",
             }:
                 yield format_sse(evt)
@@ -604,17 +609,22 @@ async def retry_agent_execution_step(
 @agent_executions_router.get("/{execution_id}/stream")
 async def stream_single_execution(
     execution_id: uuid.UUID,
-    session: DBSession,
+    request: Request,
     _: AuthenticatedOperator,
 ) -> StreamingResponse:
-    await _load_execution_or_404(session, execution_id)
+    factory = resolve_session_factory(request.app)
+    async with factory() as session:
+        await _load_execution_or_404(session, execution_id)
     exe_str = str(execution_id)
 
     async def event_generator():
         async for evt in sse_bus.subscribe_workspace():
+            if await request.is_disconnected():
+                break
             payload: dict[str, Any] = dict(evt.get("payload") or {})
             if payload.get("execution_id") == exe_str or evt.get("event_type") in {
                 "keepalive",
+                "heartbeat",
                 "workspace.connected",
             }:
                 yield format_sse(evt)

@@ -63,8 +63,11 @@ async def fetch_flagsmith_audit_logs(
     force_refresh: bool = False,
 ) -> dict[str, Any]:
     """Fetch and normalize Flagsmith audit entries with brief caching and graceful errors."""
+    from app.integrations.flagsmith_cli import resolve_flagsmith_profile
+
     cfg = get_settings()
-    pid = str(project_id or cfg.FLAGSMITH_PROJECT_ID or "").strip()
+    profile = resolve_flagsmith_profile(cfg)
+    pid = str(project_id or profile["project_id"] or "").strip()
     env_k = str(environment_key or "").strip()
     cache_key = (pid, env_k, page, page_size)
 
@@ -83,10 +86,10 @@ async def fetch_flagsmith_audit_logs(
                 ]
             return {**cached, "items": items}
 
-    if not cfg.FLAGSMITH_ORG_TOKEN and client is None:
+    if not profile["org_token"] and client is None:
         return {
             "available": False,
-            "error": "Flagsmith audit log unavailable (FLAGSMITH_ORG_TOKEN not configured).",
+            "error": "Flagsmith audit log unavailable (org token not configured).",
             "items": [],
             "total": 0,
             "page": page,
@@ -97,9 +100,9 @@ async def fetch_flagsmith_audit_logs(
         }
 
     fs = client or FlagsmithClient(
-        org_token=cfg.FLAGSMITH_ORG_TOKEN,
-        api_url=cfg.FLAGSMITH_API_URL,
-        edge_api_url=cfg.FLAGSMITH_EDGE_API_URL,
+        org_token=profile["org_token"],
+        api_url=profile["api_url"],
+        edge_api_url=profile["edge_api_url"],
         timeout=8.0,
     )
     try:

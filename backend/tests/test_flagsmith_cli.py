@@ -7,7 +7,6 @@ import subprocess
 from types import SimpleNamespace
 
 import pytest
-
 from app.integrations.flagsmith_cli import (
     FlagsmithCLIAdapter,
     FlagsmithCLIError,

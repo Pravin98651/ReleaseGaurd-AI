@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
 from app.services.patch_validator import PatchValidator, validate_patch_isolated
 
 

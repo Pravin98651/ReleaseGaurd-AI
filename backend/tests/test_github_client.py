@@ -8,7 +8,6 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
-
 from app.integrations.github_client import GitHubAPIError, GitHubClient
 
 

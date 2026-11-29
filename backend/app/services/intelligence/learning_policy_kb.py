@@ -232,7 +232,7 @@ class ReleasePolicyIntelligenceService:
             expected_precondition=rec.current_configuration,
             action_hash=action_hash,
             idempotency_key=f"policy-approve-{rec.id}",
-            requested_by_id=approver_id,
+            requested_by_id=None,
             decided_by_id=approver_id,
             status=ApprovalStatus.EXECUTED,
             decided_at=now,

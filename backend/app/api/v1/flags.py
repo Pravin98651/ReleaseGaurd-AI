@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from datetime import datetime
@@ -410,14 +411,24 @@ async def sync_feature_flags(
             )
         pid = int(projects[0]["id"])
 
-    raw_flags = await fs.list_flags(pid)
+    raw_flags, envs, segments = await asyncio.gather(
+        fs.list_flags(pid),
+        fs.list_environments(pid),
+        fs.list_segments(pid),
+    )
     synced_flag_objs: list[FeatureFlag] = []
     synced_items: list[dict[str, Any]] = []
     for raw in raw_flags:
         key = str(raw.get("name", ""))
         if not key:
             continue
-        flag_obj = await ctx.sync_flag_from_flagsmith(key, project_id=pid)
+        flag_obj = await ctx.sync_flag_from_flagsmith(
+            key,
+            project_id=pid,
+            feature_data=raw,
+            envs=envs,
+            segments=segments,
+        )
         synced_flag_objs.append(flag_obj)
         synced_items.append(FeatureFlagOut.model_validate(flag_obj).model_dump(mode="json"))
 
@@ -1079,7 +1090,9 @@ async def generate_flag_cleanup_pr(
         )
         flag.lifecycle_details = details
         try:
-            from app.services.flagsmith_writeback import write_back_lifecycle_to_flagsmith
+            from app.services.flagsmith_writeback import (
+                write_back_lifecycle_to_flagsmith,
+            )
 
             fs_client = await ctx.get_flagsmith_client()
             await write_back_lifecycle_to_flagsmith(
@@ -1092,8 +1105,8 @@ async def generate_flag_cleanup_pr(
                 approver_name=operator.display_name,
                 actor_id=str(operator.id),
             )
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Flagsmith lifecycle writeback skipped for %s: %s", flag.key, exc)
         await PolicyEngine.record_audit_log(
             session,
             actor_type=ActorType.USER,

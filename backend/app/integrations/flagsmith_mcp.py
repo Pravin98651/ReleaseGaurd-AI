@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from typing import Any
@@ -14,6 +15,27 @@ from app.core.security import redact_dict, scrub_secrets
 from app.integrations.flagsmith_cli import resolve_flagsmith_profile
 from app.models import ActorType, AuditStatus, PolicyCategory
 from app.services.policy_engine import PolicyEngine, PolicyViolationError
+
+# Explicit PolicyEngine action classification for mutating Flagsmith MCP tools
+MCP_MUTATING_TOOL_ACTIONS: dict[str, str] = {
+    "create_feature": "flagsmith.create_flag",
+    "update_feature": "flagsmith.toggle_flag",
+    "update_environment_feature_state": "flagsmith.set_gradual_rollout_stage",
+    "create_environment_feature_version": "flagsmith.set_gradual_rollout_stage",
+    "create_environment_feature_version_state": "flagsmith.set_gradual_rollout_stage",
+    "create_segment_override": "flagsmith.set_gradual_rollout_stage",
+    "create_environment_feature_change_request": "flagsmith.set_gradual_rollout_stage",
+    "create_experiment": "flagsmith.create_experiment",
+    "update_experiment": "flagsmith.set_gradual_rollout_stage",
+    "create_metric": "flagsmith.create_flag",
+    "update_metric": "flagsmith.toggle_flag",
+    "create_project_segment": "flagsmith.set_gradual_rollout_stage",
+    "update_project_segment": "flagsmith.set_gradual_rollout_stage",
+    "create_feature_multivariate_option": "flagsmith.configure_multivariate_split",
+    "update_feature_multivariate_option": "flagsmith.configure_multivariate_split",
+    "delete_feature_multivariate_option": "flagsmith.delete_flag",
+    "add_feature_to_release_pipeline": "flagsmith.set_gradual_rollout_stage",
+}
 
 # Explicit per-agent MCP tool allowlists (discovered tool names from https://mcp.flagsmith.com)
 MCP_AGENT_ALLOWLISTS: dict[str, frozenset[str]] = {
@@ -113,14 +135,51 @@ class FlagsmithMCPError(Exception):
 
 def _parse_mcp_jsonrpc_response(resp: httpx.Response) -> dict[str, Any]:
     ct = (resp.headers.get("content-type") or "").lower()
-    if "text/event-stream" in ct or "data: " in resp.text:
+    if "text/event-stream" in ct:
+        events_data: list[dict[str, Any]] = []
+        current_data_lines: list[str] = []
         for line in resp.text.splitlines():
-            if line.startswith("data: "):
-                raw = line[6:].strip()
+            if line.startswith("data:"):
+                current_data_lines.append(line[5:].lstrip())
+            elif not line.strip() and current_data_lines:
+                raw = "\n".join(current_data_lines).strip()
+                current_data_lines.clear()
                 if raw:
-                    return dict(json.loads(raw))
+                    events_data.append(dict(json.loads(raw)))
+        if current_data_lines:
+            raw = "\n".join(current_data_lines).strip()
+            if raw:
+                events_data.append(dict(json.loads(raw)))
+        if events_data:
+            return events_data[-1]
         raise FlagsmithMCPError("Empty SSE stream from Flagsmith MCP server.")
-    return dict(resp.json())
+    try:
+        parsed = resp.json()
+    except ValueError as exc:
+        raise FlagsmithMCPError("Invalid JSON response from Flagsmith MCP server.") from exc
+    if not isinstance(parsed, dict):
+        raise FlagsmithMCPError("Unexpected non-object JSON-RPC response from Flagsmith MCP server.")
+    return dict(parsed)
+
+
+def _check_json_type(value: Any, expected: Any) -> bool:
+    if isinstance(expected, list):
+        return any(_check_json_type(value, t) for t in expected)
+    if expected == "string":
+        return isinstance(value, str)
+    if expected == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if expected == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if expected == "boolean":
+        return isinstance(value, bool)
+    if expected == "array":
+        return isinstance(value, list)
+    if expected == "object":
+        return isinstance(value, dict)
+    if expected == "null":
+        return value is None
+    return True
 
 
 def validate_tool_arguments(schema: dict[str, Any], arguments: dict[str, Any]) -> None:
@@ -136,6 +195,37 @@ def validate_tool_arguments(schema: dict[str, Any], arguments: dict[str, Any]) -
         unknown = [k for k in arguments if k not in props]
         if unknown:
             raise FlagsmithMCPError(f"Unknown MCP arguments not in schema: {', '.join(unknown)}")
+    for key, val in arguments.items():
+        prop_schema = props.get(key)
+        if not isinstance(prop_schema, dict):
+            continue
+        expected_type = prop_schema.get("type")
+        if expected_type and not _check_json_type(val, expected_type):
+            raise FlagsmithMCPError(
+                f"Invalid type for MCP argument '{key}': expected {expected_type}."
+            )
+        if "enum" in prop_schema and val not in prop_schema["enum"]:
+            raise FlagsmithMCPError(
+                f"Invalid value for MCP argument '{key}': must be one of {prop_schema['enum']}."
+            )
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            if "minimum" in prop_schema and val < prop_schema["minimum"]:
+                raise FlagsmithMCPError(
+                    f"MCP argument '{key}' below minimum {prop_schema['minimum']}."
+                )
+            if "maximum" in prop_schema and val > prop_schema["maximum"]:
+                raise FlagsmithMCPError(
+                    f"MCP argument '{key}' above maximum {prop_schema['maximum']}."
+                )
+        if isinstance(val, str):
+            if "minLength" in prop_schema and len(val) < int(prop_schema["minLength"]):
+                raise FlagsmithMCPError(
+                    f"MCP argument '{key}' shorter than minLength {prop_schema['minLength']}."
+                )
+            if "maxLength" in prop_schema and len(val) > int(prop_schema["maxLength"]):
+                raise FlagsmithMCPError(
+                    f"MCP argument '{key}' exceeds maxLength {prop_schema['maxLength']}."
+                )
 
 
 class FlagsmithMCPManager:
@@ -182,9 +272,11 @@ class FlagsmithMCPManager:
         payload: dict[str, Any],
         *,
         session_id: str | None = None,
+        retry_safe: bool = True,
     ) -> httpx.Response:
         last_exc: Exception | None = None
-        for attempt in range(self.max_retries + 1):
+        attempts = (self.max_retries + 1) if retry_safe else 1
+        for attempt in range(attempts):
             try:
                 resp = await client.post(
                     self.mcp_url,
@@ -196,7 +288,15 @@ class FlagsmithMCPManager:
                         f"Flagsmith MCP authentication failed (HTTP {resp.status_code}).",
                         status_code=resp.status_code,
                     )
-                if resp.status_code >= 500 and attempt < self.max_retries:
+                if resp.status_code in (429, 502, 503, 504) and attempt < attempts - 1:
+                    delay = 0.25 * (2**attempt)
+                    ra = resp.headers.get("Retry-After")
+                    if ra:
+                        try:
+                            delay = max(0.0, min(float(ra), 5.0))
+                        except ValueError:
+                            pass
+                    await asyncio.sleep(delay)
                     continue
                 if resp.status_code >= 400:
                     raise FlagsmithMCPError(
@@ -206,8 +306,9 @@ class FlagsmithMCPManager:
                 return resp
             except (httpx.TimeoutException, httpx.NetworkError) as exc:
                 last_exc = exc
-                if attempt >= self.max_retries:
+                if attempt >= attempts - 1:
                     raise FlagsmithMCPError(f"Flagsmith MCP connection error: {exc}") from exc
+                await asyncio.sleep(0.25 * (2**attempt))
         raise FlagsmithMCPError(f"Flagsmith MCP connection failed: {last_exc}")
 
     async def connect(self, *, force: bool = False) -> dict[str, Any]:
@@ -338,11 +439,12 @@ class FlagsmithMCPManager:
                 resource_id=tool_name,
                 environment_name=environment_name,
             )
-            action_key = (
-                "flagsmith.toggle_flag"
-                if "feature_state" in tool_name or "version" in tool_name
-                else "flagsmith.create_flag"
-            )
+            if tool_name == "update_feature" and arguments.get("is_archived") is True:
+                action_key = "flagsmith.archive_flag"
+            else:
+                action_key = MCP_MUTATING_TOOL_ACTIONS.get(
+                    tool_name, "flagsmith.set_gradual_rollout_stage"
+                )
             policy_cat, requires_approval = await PolicyEngine.evaluate_action(
                 session,
                 action_type=action_key,
@@ -369,6 +471,7 @@ class FlagsmithMCPManager:
                     "params": {"name": tool_name, "arguments": arguments},
                 },
                 session_id=sid,
+                retry_safe=(not is_mutating),
             )
             parsed = _parse_mcp_jsonrpc_response(resp)
             if "error" in parsed:

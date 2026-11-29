@@ -6,7 +6,6 @@ import random
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
-from uuid import uuid4
 
 from app.flagsmith_service import FlagsmithService
 from app.schemas import SimulateRequest, SimulateResponse, VariantMetrics
@@ -113,8 +112,10 @@ async def run_simulation(
     rates = _SCENARIO_RATES[req.scenario]
     effective_users = min(req.users_count, 40) if req.scenario == "insufficient_sample" else req.users_count
     execution_logs: list[str] = [
-        f"Starting synthetic simulation scenario={req.scenario} seed={req.seed} "
-        f"start_index={req.start_index} target_users={effective_users} env={env_name}"
+        (
+            f"Starting synthetic simulation scenario={req.scenario} seed={req.seed} "
+            f"start_index={req.start_index} target_users={effective_users} env={env_name}"
+        )
     ]
 
     use_live_flagsmith = (

@@ -80,17 +80,20 @@ async def load_experiment_events_for_experiment(
     *,
     window_minutes: int | None = None,
 ) -> list[ExperimentEvent]:
-    """Load events attributed directly to exp.id OR matching (flag_key, environment_name)."""
+    """Load events attributed directly to exp.id or unattributed events matching flag+env in window."""
     flag = await ctx.session.get(FeatureFlag, exp.feature_flag_id)
     cond = ExperimentEvent.experiment_id == exp.id
     if flag is not None:
-        cond = or_(
-            ExperimentEvent.experiment_id == exp.id,
-            (
-                (ExperimentEvent.flag_key == flag.key)
-                & (ExperimentEvent.environment_name == exp.environment_name)
-            ),
+        unattributed_cond = (
+            ExperimentEvent.experiment_id.is_(None)
+            & (ExperimentEvent.flag_key == flag.key)
+            & (ExperimentEvent.environment_name == exp.environment_name)
         )
+        if exp.started_at is not None:
+            unattributed_cond = unattributed_cond & (ExperimentEvent.occurred_at >= exp.started_at)
+        if exp.ended_at is not None:
+            unattributed_cond = unattributed_cond & (ExperimentEvent.occurred_at <= exp.ended_at)
+        cond = or_(cond, unattributed_cond)
     stmt = select(ExperimentEvent).where(cond)
     if window_minutes is not None:
         cutoff = utcnow() - timedelta(minutes=window_minutes)

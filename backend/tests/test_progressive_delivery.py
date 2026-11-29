@@ -6,9 +6,6 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
-
 from app.api.v1.progressive_delivery import _build_detail
 from app.main import bootstrap_workspace_defaults, create_app
 from app.models import (
@@ -35,6 +32,8 @@ from app.services.progressive_delivery import (
     ProgressiveDeliveryError,
     ProgressiveDeliveryService,
 )
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 
 
 async def _seed_flag_and_experiment(db_session, *, env: str = "development"):

@@ -40,7 +40,10 @@ class MetricCollectionService:
             ExperimentEvent.environment_name == rollout.environment
         )
         if rollout.experiment_id is not None:
-            cond = or_(ExperimentEvent.experiment_id == rollout.experiment_id, cond)
+            cond = or_(
+                ExperimentEvent.experiment_id == rollout.experiment_id,
+                ExperimentEvent.experiment_id.is_(None) & cond,
+            )
 
         events = list(
             (
@@ -71,7 +74,6 @@ class MetricCollectionService:
             1 for e in events if e.event_type == ExperimentEventType.FEATURE_VARIATION_ASSIGNED
         )
         started = sum(1 for e in events if e.event_type == ExperimentEventType.CHECKOUT_STARTED)
-        denom = max(exposures, started, len(events))
         completed = sum(
             1 for e in events if e.event_type == ExperimentEventType.CHECKOUT_COMPLETED
         )
@@ -79,6 +81,8 @@ class MetricCollectionService:
         abandoned = sum(
             1 for e in events if e.event_type == ExperimentEventType.CHECKOUT_ABANDONED
         )
+        outcomes = completed + pay_failed + abandoned
+        denom = max(exposures, started, outcomes, 1)
 
         stage.actual_sample_size = denom
 

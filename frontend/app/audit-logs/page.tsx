@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Download, RefreshCw, Rocket, ScrollText } from "lucide-react";
 import {
+  downloadAuthenticatedExport,
   type FlagsmithAuditEntry,
   getAuditLogsExportUrl,
   getErrorMessage,
@@ -125,24 +126,30 @@ export default function AuditLogsPage() {
         description="Append-only compliance trail of every Category A/B/C/DENY policy evaluation, tool invocation, approval decision, and Flagsmith verification."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={jsonExportUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => {
+                void downloadAuthenticatedExport(jsonExportUrl, "releaseguard-audit-logs.json").catch(
+                  (err) => setError(getErrorMessage(err))
+                );
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
             >
               <Download className="h-3.5 w-3.5" />
               Export JSON
-            </a>
-            <a
-              href={csvExportUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void downloadAuthenticatedExport(csvExportUrl, "releaseguard-audit-logs.csv").catch(
+                  (err) => setError(getErrorMessage(err))
+                );
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
             >
               <Download className="h-3.5 w-3.5" />
               Export CSV
-            </a>
+            </button>
             <button
               type="button"
               onClick={() => void loadData()}
@@ -250,7 +257,7 @@ export default function AuditLogsPage() {
         </SectionCard>
       )}
 
-      {tab === "audit" ? (
+      {tab === "audit" && (
         <>
           {/* Audit Filters */}
           <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -361,7 +368,9 @@ export default function AuditLogsPage() {
             )}
           </SectionCard>
         </>
-      ) : (
+      )}
+
+      {tab === "rollouts" && (
         <>
           <div className="flex items-center gap-3">
             <input

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import func, select
 
 from app.api.deps import (
@@ -161,7 +161,7 @@ async def logout_session(
     """Invalidate active session token_version and clear the HttpOnly session cookie."""
     try:
         user = await resolve_optional_token_user(request, session)
-    except APIException:
+    except (HTTPException, APIException):
         user = None
 
     if user is not None:
@@ -230,9 +230,16 @@ async def complete_github_auth_callback(
             "GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET are required for GitHub OAuth login.",
         )
     try:
-        verify_oauth_state(body.state)
+        state_payload = verify_oauth_state(body.state, consume_nonce=True)
     except ValueError as exc:
         raise APIException(400, "INVALID_OAUTH_STATE", str(exc)) from exc
+    state_data = state_payload.get("data") or {}
+    if state_data.get("purpose") != "auth_login":
+        raise APIException(
+            400,
+            "INVALID_OAUTH_STATE",
+            "OAuth state token is not valid for Control Plane login.",
+        )
 
     gh_base = await build_github_client(request.app, session, token="")
     token_data = await gh_base.exchange_oauth_code(
@@ -249,16 +256,27 @@ async def complete_github_auth_callback(
     verified = await gh_authed.verify_token()
     gh_user = verified["user"]
     gh_login = str(gh_user.get("login") or "").strip()
-    email = str(gh_user.get("email") or f"{gh_login}@users.noreply.github.com").strip().lower()
+    if not gh_login:
+        raise APIException(
+            400,
+            "GITHUB_OAUTH_FAILED",
+            "GitHub OAuth profile did not include a login username.",
+        )
+    raw_gh_email = str(gh_user.get("email") or "").strip().lower()
+    email = raw_gh_email or f"{gh_login.lower()}@users.noreply.github.com"
     display_name = str(gh_user.get("name") or gh_login or email)
 
     existing = (
-        await session.execute(
-            select(User)
-            .where((User.github_login == gh_login) | (User.email == email))
-            .limit(1)
-        )
+        await session.execute(select(User).where(User.github_login == gh_login).limit(1))
     ).scalar_one_or_none()
+    if existing is None and raw_gh_email:
+        existing = (
+            await session.execute(
+                select(User)
+                .where(User.email == raw_gh_email, User.github_login.is_(None))
+                .limit(1)
+            )
+        ).scalar_one_or_none()
 
     if existing is None:
         user_count = int((await session.execute(select(func.count(User.id)))).scalar_one() or 0)

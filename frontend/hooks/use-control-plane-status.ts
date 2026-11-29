@@ -38,21 +38,29 @@ export function useControlPlaneStatus(): ControlPlaneStatus {
 
   const refresh = useCallback(async () => {
     try {
-      const [h, auth, approvals, gov] = await Promise.all([
+      const [h, auth] = await Promise.all([
         getSystemHealth(),
         getAuthStatus().catch(() => null),
-        listApprovals({ status: "pending", limit: 1 }).catch(() => null),
-        getAgentGovernance().catch(() => null),
       ]);
       setHealth(h);
       if (auth !== null) {
         setAuthStatus(auth);
       }
-      setGovernance(gov);
-      setBackendReachable(true);
-      if (approvals) {
-        setPendingApprovalsCount(approvals.total ?? approvals.items.length);
+      const unauthenticated = Boolean(auth?.require_auth && !auth?.authenticated);
+      if (unauthenticated) {
+        setGovernance(null);
+        setPendingApprovalsCount(0);
+      } else {
+        const [approvals, gov] = await Promise.all([
+          listApprovals({ status: "pending", limit: 1 }).catch(() => null),
+          getAgentGovernance().catch(() => null),
+        ]);
+        setGovernance(gov);
+        if (approvals) {
+          setPendingApprovalsCount(approvals.total ?? approvals.items.length);
+        }
       }
+      setBackendReachable(true);
       setLastCheckedAt(new Date().toISOString());
     } catch {
       setBackendReachable(false);

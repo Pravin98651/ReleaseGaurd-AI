@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import select
-
 from app.models import (
     ApprovalStatus,
     CodeChange,
@@ -36,6 +34,7 @@ from app.services.release_state_machine import (
     can_transition,
     transition_release,
 )
+from sqlalchemy import select
 
 
 @pytest.mark.asyncio
@@ -202,9 +201,8 @@ async def test_startup_recovery_and_retry(db_session) -> None:
 
 @pytest.mark.asyncio
 async def test_release_lifecycle_api_end_to_end(async_engine, session_factory, db_session) -> None:
-    from httpx import ASGITransport, AsyncClient
-
     from app.main import bootstrap_workspace_defaults, create_app
+    from httpx import ASGITransport, AsyncClient
 
     async with session_factory() as boot_sess:
         await bootstrap_workspace_defaults(boot_sess, bootstrap_env_tokens=False)

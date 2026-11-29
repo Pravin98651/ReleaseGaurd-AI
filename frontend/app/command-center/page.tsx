@@ -18,10 +18,10 @@ import {
   XCircle,
 } from "lucide-react";
 import {
-  API_BASE_URL,
   cancelAgentExecution,
   createAgentSession,
   getAgentTask,
+  getAllExecutionsStreamUrl,
   getErrorMessage,
   getExecutionOverview,
   listAgentExecutions,
@@ -215,11 +215,12 @@ export default function CommandCenterPage() {
 
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
-    const es = new EventSource(`${API_BASE_URL}/api/v1/agent-executions/stream`, {
+    const es = new EventSource(getAllExecutionsStreamUrl(), {
       withCredentials: true,
     });
     es.onopen = () => setSseConnected(true);
     es.onerror = () => setSseConnected(false);
+    es.addEventListener("heartbeat", () => setSseConnected(true));
     const onEvt = () => setRefreshTick((n) => n + 1);
     es.addEventListener("execution.created", onEvt);
     es.addEventListener("execution.updated", onEvt);

@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from httpx import ASGITransport, AsyncClient
-
 from app.main import bootstrap_workspace_defaults, create_app
 from app.models import (
     AgentDecision,
@@ -43,6 +41,7 @@ from app.services.intelligence import (
     RollbackIntelligenceService,
     wilson_interval,
 )
+from httpx import ASGITransport, AsyncClient
 
 
 @pytest.mark.asyncio
@@ -284,9 +283,8 @@ async def test_learning_engine_e2e_patterns_recommendations_and_policy_governanc
     assert acc["positive_outcome_rate"] == 0.5
 
     # Policy recommendation governance: cannot implement without approval
-    from sqlalchemy import select
-
     from app.models import PolicyRecommendation
+    from sqlalchemy import select
 
     pols = list((await db_session.execute(select(PolicyRecommendation))).scalars().all())
     assert len(pols) >= 1

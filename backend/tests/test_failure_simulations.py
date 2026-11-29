@@ -8,10 +8,6 @@ from typing import Any
 
 import httpx
 import pytest
-from httpx import ASGITransport
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-
 from app.agents.specialists.pr_agent import analyze_pr_with_static_and_gemini
 from app.core.config import Settings
 from app.core.database import utcnow
@@ -29,6 +25,9 @@ from app.models import (
     UserRole,
 )
 from app.services.policy_engine import ApprovalExpiredError, PolicyEngine
+from httpx import ASGITransport
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 
 @pytest.mark.asyncio

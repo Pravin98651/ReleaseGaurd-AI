@@ -6,8 +6,6 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from httpx import ASGITransport
-
 from app.analytics.bayesian import (
     ExperimentOutcome,
     GuardrailThresholds,
@@ -22,6 +20,7 @@ from app.analytics.recommendations import (
 from app.main import bootstrap_workspace_defaults, create_app
 from app.models import Experiment, ExperimentStatus, FeatureFlag, FlagType
 from app.services.policy_engine import PolicyEngine
+from httpx import ASGITransport
 
 
 def _make_events(

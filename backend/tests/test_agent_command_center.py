@@ -5,8 +5,6 @@ from __future__ import annotations
 import uuid
 
 import pytest
-from httpx import ASGITransport, AsyncClient
-
 from app.main import bootstrap_workspace_defaults, create_app
 from app.models import (
     AgentDecisionSource,
@@ -21,6 +19,7 @@ from app.services.agent_execution_service import (
     AgentExecutionService,
     can_transition_execution,
 )
+from httpx import ASGITransport, AsyncClient
 
 
 @pytest.mark.asyncio

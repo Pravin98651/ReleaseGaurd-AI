@@ -27,6 +27,7 @@ class FlagsmithGateway:
     """Unified gateway preserving REST as deterministic default while supporting CLI v2 and MCP."""
 
     _executed_idempotency_keys: ClassVar[dict[str, dict[str, Any]]] = {}
+    _MAX_IDEMPOTENCY_KEYS: ClassVar[int] = 512
 
     def __init__(
         self,
@@ -42,8 +43,15 @@ class FlagsmithGateway:
             api_url=profile["api_url"],
             edge_api_url=profile["edge_api_url"],
         )
-        self.cli = cli_adapter or FlagsmithCLIAdapter()
-        self.mcp = mcp_manager or FlagsmithMCPManager()
+        self.cli = cli_adapter or FlagsmithCLIAdapter(
+            api_url=profile["cli_api_url"],
+            org_token=profile["org_token"] or None,
+            project_id=profile["project_id"] or None,
+        )
+        self.mcp = mcp_manager or FlagsmithMCPManager(
+            mcp_url=profile["mcp_url"],
+            org_token=profile["org_token"] or None,
+        )
 
     @classmethod
     def clear_idempotency_cache(cls) -> None:
@@ -224,5 +232,8 @@ class FlagsmithGateway:
             "execution": exec_res,
             "verification": verify,
         }
+        if len(self._executed_idempotency_keys) >= self._MAX_IDEMPOTENCY_KEYS:
+            oldest_key = next(iter(self._executed_idempotency_keys))
+            self._executed_idempotency_keys.pop(oldest_key, None)
         self._executed_idempotency_keys[idempotency_key] = out
         return out

@@ -9,7 +9,6 @@ from typing import Any
 
 import httpx
 import pytest
-
 from app.agents.gemini_client import (
     GeminiClient,
     GeminiConfigurationError,

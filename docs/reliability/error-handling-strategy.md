@@ -26,4 +26,4 @@ Every error response (validation `422`, policy `403`, conflict `409`, external A
 ## Frontend Resilience (`frontend/lib/api.ts`, `error.tsx`, `global-error.tsx`)
 - `requestJson` enforces a `30s` `AbortController` timeout and maps aborts to `ApiError(status=408, code="REQUEST_TIMEOUT", retryable=true)`.
 - `401` responses outside `/auth/login` clear stale stored tokens automatically and broadcast `rg:auth-changed`.
-- Route-level [error.tsx](file:///c:/Projects/ReleaseGuard%20AI/frontend/app/error.tsx) and root [global-error.tsx](file:///c:/Projects/ReleaseGuard%20AI/frontend/app/global-error.tsx) recover from unexpected runtime exceptions with a retry trigger.
+- Route-level [error.tsx](../../frontend/app/error.tsx) and root [global-error.tsx](../../frontend/app/global-error.tsx) recover from unexpected runtime exceptions with a retry trigger.

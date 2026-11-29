@@ -32,19 +32,21 @@ import {
   XCircle,
 } from "lucide-react";
 import {
-  API_BASE_URL,
   ApiError,
   analyzeRelease,
   cancelRelease,
   createRiskAssessment,
   evaluateReleaseReadiness,
   generateCleanupPr,
+  getAgentTaskStreamUrl,
+  getAllExecutionsStreamUrl,
   getErrorMessage,
   getExperimentAnalysis,
   getExperimentRecommendation,
   getPullRequest,
   getReleaseDetail,
   getReleaseReportExportUrl,
+  getWorkspaceStreamUrl,
   listAgentExecutions,
   listExperiments,
   listFeatureFlags,
@@ -837,37 +839,42 @@ export default function ReleaseDetailPage() {
   useEffect(() => {
     if (!releaseId || typeof EventSource === "undefined") return;
 
-    const releaseEs = new EventSource(`${API_BASE_URL}/api/v1/events/stream`, {
+    const releaseEs = new EventSource(getWorkspaceStreamUrl(), {
       withCredentials: true,
     });
     releaseEs.onopen = () => setSseConnected(true);
     releaseEs.onerror = () => setSseConnected(false);
+    releaseEs.addEventListener("heartbeat", () => setSseConnected(true));
 
     const onReleaseEvent = (eventName: string) => (evt: MessageEvent) => {
       try {
         const parsed = JSON.parse(evt.data);
-        if (parsed?.release_id === releaseId) {
-          appendSseItem(eventName, parsed?.title || parsed?.message || "Release state updated");
+        const payload = parsed?.payload ?? parsed;
+        if (payload?.release_id === releaseId) {
+          appendSseItem(eventName, payload?.title || payload?.message || "Release state updated");
           void loadDetail();
         }
       } catch {
         // Ignore malformed SSE payloads
       }
     };
+    releaseEs.addEventListener("workspace", onReleaseEvent("workspace"));
     releaseEs.addEventListener("release.updated", onReleaseEvent("release.updated"));
     releaseEs.addEventListener("release.readiness_updated", onReleaseEvent("release.readiness_updated"));
     releaseEs.addEventListener("release.approval_requested", onReleaseEvent("release.approval_requested"));
 
-    const execEs = new EventSource(`${API_BASE_URL}/api/v1/agent-executions/stream`, {
+    const execEs = new EventSource(getAllExecutionsStreamUrl(), {
       withCredentials: true,
     });
     execEs.onopen = () => setSseConnected(true);
     execEs.onerror = () => setSseConnected(false);
+    execEs.addEventListener("heartbeat", () => setSseConnected(true));
     const onExecEvent = (eventName: string) => (evt: MessageEvent) => {
       try {
         const parsed = JSON.parse(evt.data);
-        if (parsed?.release_id === releaseId) {
-          appendSseItem(eventName, parsed?.current_activity || parsed?.message || "Agent execution updated");
+        const payload = parsed?.payload ?? parsed;
+        if (payload?.release_id === releaseId) {
+          appendSseItem(eventName, payload?.current_activity || payload?.message || "Agent execution updated");
           void loadDetail();
         }
       } catch {
@@ -887,11 +894,12 @@ export default function ReleaseDetailPage() {
   // Real SSE subscription for active agent task stream (9 SSE event types)
   useEffect(() => {
     if (!activeTaskId || typeof EventSource === "undefined") return;
-    const taskEs = new EventSource(`${API_BASE_URL}/api/v1/agent/tasks/${activeTaskId}/stream`, {
+    const taskEs = new EventSource(getAgentTaskStreamUrl(activeTaskId), {
       withCredentials: true,
     });
     taskEs.onopen = () => setSseConnected(true);
     taskEs.onerror = () => setSseConnected(false);
+    taskEs.addEventListener("heartbeat", () => setSseConnected(true));
     const eventTypes = [
       "task.started",
       "agent.thinking",

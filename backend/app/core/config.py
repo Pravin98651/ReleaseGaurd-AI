@@ -1,4 +1,4 @@
-"""Application settings covering all 44 ReleaseGuard AI environment variables."""
+"""Application settings covering ReleaseGuard AI environment configuration."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def derive_dev_fernet_key(secret_key: str) -> str:
 
 
 class Settings(BaseSettings):
-    """Pydantic v2 settings matching all 44 env vars in docs/api.md Section 4.1."""
+    """Pydantic v2 settings matching env vars documented in `.env.example` and `docs/api.md`."""
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"),
@@ -57,11 +57,12 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
 
-    # --- GitHub Integration (17-20) ---
+    # --- GitHub Integration ---
     GITHUB_CLIENT_ID: str = ""
     GITHUB_CLIENT_SECRET: str = ""
     GITHUB_OAUTH_REDIRECT_URI: str = "http://localhost:3000/settings?github_callback=1"
     GITHUB_PAT: str = ""
+    GITHUB_WEBHOOK_SECRET: str = ""
 
     # --- Flagsmith Integration (Cloud & Optional Self-Hosted) ---
     FLAGSMITH_DEPLOYMENT_MODE: Literal["cloud", "self_hosted"] = "cloud"
@@ -224,20 +225,33 @@ class Settings(BaseSettings):
 
     @property
     def flagsmith_project_id_int(self) -> int | None:
-        """Parse FLAGSMITH_PROJECT_ID into an int if configured."""
-        raw = str(self.FLAGSMITH_PROJECT_ID).strip()
+        """Parse active Cloud or self-hosted project ID into an int if configured."""
+        raw_val = (
+            self.FLAGSMITH_SELF_HOSTED_PROJECT_ID
+            if self.FLAGSMITH_DEPLOYMENT_MODE == "self_hosted"
+            else self.FLAGSMITH_PROJECT_ID
+        )
+        raw = str(raw_val).strip()
         return int(raw) if raw else None
 
     @property
     def flagsmith_env_keys(self) -> dict[str, str]:
-        """Map non-empty configured Flagsmith environment keys by environment name."""
+        """Map non-empty configured Flagsmith environment keys by active deployment mode."""
         mapping: dict[str, str] = {}
-        if self.FLAGSMITH_DEV_ENV_KEY.strip():
-            mapping["development"] = self.FLAGSMITH_DEV_ENV_KEY.strip()
-        if self.FLAGSMITH_STAGING_ENV_KEY.strip():
-            mapping["staging"] = self.FLAGSMITH_STAGING_ENV_KEY.strip()
-        if self.FLAGSMITH_PROD_ENV_KEY.strip():
-            mapping["production"] = self.FLAGSMITH_PROD_ENV_KEY.strip()
+        if self.FLAGSMITH_DEPLOYMENT_MODE == "self_hosted":
+            dev_k = self.FLAGSMITH_SELF_HOSTED_DEV_ENV_KEY.strip()
+            stg_k = self.FLAGSMITH_SELF_HOSTED_STAGING_ENV_KEY.strip()
+            prd_k = self.FLAGSMITH_SELF_HOSTED_PROD_ENV_KEY.strip()
+        else:
+            dev_k = self.FLAGSMITH_DEV_ENV_KEY.strip()
+            stg_k = self.FLAGSMITH_STAGING_ENV_KEY.strip()
+            prd_k = self.FLAGSMITH_PROD_ENV_KEY.strip()
+        if dev_k:
+            mapping["development"] = dev_k
+        if stg_k:
+            mapping["staging"] = stg_k
+        if prd_k:
+            mapping["production"] = prd_k
         return mapping
 
     def secret_values_for_scrubbing(self) -> list[str]:
@@ -248,13 +262,19 @@ class Settings(BaseSettings):
             self.GEMINI_API_KEY,
             self.GITHUB_CLIENT_SECRET,
             self.GITHUB_PAT,
+            self.GITHUB_WEBHOOK_SECRET,
             self.FLAGSMITH_ORG_TOKEN,
             self.FLAGSMITH_DEV_ENV_KEY,
             self.FLAGSMITH_STAGING_ENV_KEY,
             self.FLAGSMITH_PROD_ENV_KEY,
+            self.FLAGSMITH_SELF_HOSTED_ORG_TOKEN,
+            self.FLAGSMITH_SELF_HOSTED_DEV_ENV_KEY,
+            self.FLAGSMITH_SELF_HOSTED_STAGING_ENV_KEY,
+            self.FLAGSMITH_SELF_HOSTED_PROD_ENV_KEY,
+            self.FLAGSMITH_SERVER_ENV_KEY,
             self.EVENT_INGEST_KEY,
             self.RELEASEGUARD_INGEST_KEY,
-            self.POSTGRES_PASSWORD,
+            "" if self.POSTGRES_PASSWORD.strip() == "releaseguard" else self.POSTGRES_PASSWORD,
             self.AUTH_OPERATOR_PASSWORD,
         ]
         # Ignore placeholder defaults that are short or non-secret tokens if unset
@@ -263,7 +283,7 @@ class Settings(BaseSettings):
             for val in candidates
             if isinstance(val, str)
             and len(val.strip()) >= 8
-            and val.strip() != "your-gemini-api-key"
+            and val.strip() not in {"your-gemini-api-key", "releaseguard"}
         ]
 
     def safe_summary(self) -> dict[str, Any]:

@@ -21,10 +21,11 @@ import {
   XCircle,
 } from "lucide-react";
 import {
-  API_BASE_URL,
   cancelAgentExecution,
   getAgentExecutionDetail,
+  getAgentTaskStreamUrl,
   getErrorMessage,
+  getExecutionStreamUrl,
   pauseAgentExecution,
   resumeAgentExecution,
   retryAgentExecution,
@@ -95,7 +96,7 @@ export default function ExecutionDetailPage() {
 
   useEffect(() => {
     if (!executionId || typeof EventSource === "undefined") return;
-    const es = new EventSource(`${API_BASE_URL}/api/v1/agent-executions/${executionId}/stream`, {
+    const es = new EventSource(getExecutionStreamUrl(executionId), {
       withCredentials: true,
     });
     const onEvt = () => {
@@ -104,6 +105,7 @@ export default function ExecutionDetailPage() {
     };
     es.onopen = () => setSseStatus("connected");
     es.onerror = () => setSseStatus("error");
+    es.addEventListener("heartbeat", () => setSseStatus("connected"));
     es.addEventListener("execution.updated", onEvt);
     es.addEventListener("execution.decision", onEvt);
     return () => {
@@ -114,7 +116,7 @@ export default function ExecutionDetailPage() {
   const activeAgentTaskId = detail?.execution.agent_task_id;
   useEffect(() => {
     if (!activeAgentTaskId || typeof EventSource === "undefined") return;
-    const taskEs = new EventSource(`${API_BASE_URL}/api/v1/agent/tasks/${activeAgentTaskId}/stream`, {
+    const taskEs = new EventSource(getAgentTaskStreamUrl(activeAgentTaskId), {
       withCredentials: true,
     });
     const onTaskEvt = () => {
@@ -123,6 +125,7 @@ export default function ExecutionDetailPage() {
     };
     taskEs.onopen = () => setSseStatus("connected");
     taskEs.onerror = () => setSseStatus("error");
+    taskEs.addEventListener("heartbeat", () => setSseStatus("connected"));
     const events = [
       "task.started",
       "agent.thinking",

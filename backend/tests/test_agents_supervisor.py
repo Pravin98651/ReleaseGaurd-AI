@@ -9,10 +9,6 @@ from typing import Any
 
 import httpx
 import pytest
-from langgraph.types import Command
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.agents.checkpointer import SqlAlchemyCheckpointSaver
 from app.agents.gemini_client import GeminiClient, GeminiConfigurationError
 from app.agents.supervisor import ReleaseGuardSupervisor
@@ -40,6 +36,9 @@ from app.models import (
     User,
     UserRole,
 )
+from langgraph.types import Command
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 class ScriptedGeminiClient:

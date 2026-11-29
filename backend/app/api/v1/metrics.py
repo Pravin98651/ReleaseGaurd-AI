@@ -293,7 +293,18 @@ async def export_metrics_csv(
         writer = csv.DictWriter(buf, fieldnames=fieldnames)
         writer.writeheader()
         for row in rows:
-            writer.writerow({k: (json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in row.items()})
+            safe_row: dict[str, Any] = {}
+            for k, v in row.items():
+                val = json.dumps(v) if isinstance(v, (dict, list)) else v
+                if (
+                    isinstance(val, str)
+                    and val
+                    and val.lstrip(" ")[0:1] in ("=", "+", "-", "@", "\t", "\r")
+                    and not (val.startswith("-") and val[1:].replace(".", "", 1).isdigit())
+                ):
+                    val = f"'{val}"
+                safe_row[k] = val
+            writer.writerow(safe_row)
     else:
         buf.write("section,status\n")
         buf.write(f"{section},no_records\n")

@@ -392,17 +392,6 @@ class GitHubWebhookService:
         signature_header: str | None,
         webhook_secret: str | None,
     ) -> GitHubWebhookEvent:
-        # Idempotency check by delivery_id
-        dup = (
-            await session.execute(
-                select(GitHubWebhookEvent)
-                .where(GitHubWebhookEvent.delivery_id == delivery_id)
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if dup is not None:
-            return dup
-
         inst_id = (payload.get("installation") or {}).get("id")
         secret = webhook_secret or ""
         if not secret and inst_id is not None:
@@ -416,8 +405,20 @@ class GitHubWebhookService:
             if inst and inst.webhook_secret_encrypted:
                 secret = decrypt_token(inst.webhook_secret_encrypted)
 
+        # Authenticate HMAC signature BEFORE delivery_id lookup or database writes.
         if not GitHubWebhookService.verify_signature(raw_body, signature_header, secret):
             raise DXIntegrationError("Invalid or missing GitHub webhook signature.", status_code=401)
+
+        # Idempotency check by delivery_id
+        dup = (
+            await session.execute(
+                select(GitHubWebhookEvent)
+                .where(GitHubWebhookEvent.delivery_id == delivery_id)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if dup is not None:
+            return dup
 
         repo_data = payload.get("repository") or {}
         gh_repo_id = repo_data.get("id")

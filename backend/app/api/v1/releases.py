@@ -591,7 +591,7 @@ async def validate_release(
 ) -> ReleaseDetailOut:
     """Run isolated patch validation stage for a release."""
     release = await _load_release_or_404(session, release_id)
-    ctx = await build_tool_context(request.app, session, actor_id=operator.id)
+    ctx = await build_tool_context(request.app, session, user_id=operator.id)
     try:
         await ReleaseOrchestrator.run_patch_validation_stage(
             session, release, ctx=ctx, actor_id=operator.id

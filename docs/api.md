@@ -1,7 +1,7 @@
 # ReleaseGuard AI — API, Streaming, Gemini Tool & Environment Contracts
 
 > **Document Scope:** Phase 1 authoritative REST API contracts (all 11 frontend pages + demo-app ingestion), SSE/polling agent streaming schema, all 34 Gemini manual tool schemas, and exact environment variables for `.env.example` and `docker-compose.yml`.
-> **Related Specs:** [System Architecture](file:///c:/Projects/ReleaseGuard%20AI/docs/architecture.md) | [Database Schema & Policy Engine](file:///c:/Projects/ReleaseGuard%20AI/docs/database-and-policies.md)
+> **Related Specs:** [System Architecture](architecture.md) | [Database Schema & Policy Engine](database-and-policies.md)
 
 ---
 

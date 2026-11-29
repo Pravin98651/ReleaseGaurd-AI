@@ -6,9 +6,6 @@ import asyncio
 
 import httpx
 import pytest
-from httpx import ASGITransport
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-
 from app.core.database import utcnow
 from app.core.security import hash_password, issue_auth_token
 from app.main import bootstrap_workspace_defaults, create_app
@@ -28,6 +25,8 @@ from app.models import (
 from app.services.notification_service import create_notification
 from app.services.policy_engine import PolicyEngine
 from app.services.sse_bus import sse_bus
+from httpx import ASGITransport
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 
 @pytest.mark.asyncio

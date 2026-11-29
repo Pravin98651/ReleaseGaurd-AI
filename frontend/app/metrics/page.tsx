@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import {
   getAgentMetrics,
+  downloadAuthenticatedExport,
   getBenchmarkSummary,
   getErrorMessage,
   getEventMetrics,
@@ -342,13 +343,19 @@ export default function MetricsPage() {
         description="Operational release engineering, PR validation, Flagsmith configuration, Bayesian experimentation, agent telemetry, and event source attribution."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={getMetricsExportUrl(exportSection, queryFilters)}
+            <button
+              type="button"
+              onClick={() => {
+                void downloadAuthenticatedExport(
+                  getMetricsExportUrl(exportSection, queryFilters),
+                  `releaseguard-metrics-${exportSection}.csv`
+                ).catch((err) => setError(getErrorMessage(err)));
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
             >
               <Download className="h-3.5 w-3.5" />
               Export CSV
-            </a>
+            </button>
             <button
               type="button"
               onClick={() => {

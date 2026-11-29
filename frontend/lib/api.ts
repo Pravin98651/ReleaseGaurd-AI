@@ -139,12 +139,15 @@ export function getStoredAuthToken(): string | null {
 
 export function setStoredAuthToken(token: string | null): void {
   if (typeof window === "undefined") return;
+  const prev = window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
   if (token) {
     window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
   } else {
     window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
   }
-  window.dispatchEvent(new CustomEvent("rg:auth-changed"));
+  if ((prev ?? null) !== (token ?? null)) {
+    window.dispatchEvent(new CustomEvent("rg:auth-changed"));
+  }
 }
 
 async function requestJson<T>(
@@ -218,8 +221,9 @@ async function requestJson<T>(
 
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith("/api/v1/auth/login")) {
+      const hadToken = Boolean(getStoredAuthToken());
       setStoredAuthToken(null);
-      if (typeof window !== "undefined") {
+      if (hadToken && typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("rg:refresh-status"));
       }
     }
@@ -1482,11 +1486,41 @@ export function getAuditLogsExportUrl(params: {
   from?: string;
   to?: string;
 }): string {
+  return `${API_BASE_URL}/api/v1/audit-logs/export${buildQuery(params)}`;
+}
+
+export async function downloadAuthenticatedExport(
+  pathOrUrl: string,
+  defaultFilename: string
+): Promise<void> {
+  const url = pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")
+    ? pathOrUrl
+    : `${API_BASE_URL}${pathOrUrl.startsWith("/") ? pathOrUrl : `/${pathOrUrl}`}`;
+  const headers = new Headers();
   const tok = getStoredAuthToken();
-  return `${API_BASE_URL}/api/v1/audit-logs/export${buildQuery({
-    ...params,
-    token: tok || undefined,
-  })}`;
+  if (tok) {
+    headers.set("Authorization", `Bearer ${tok}`);
+  }
+  const res = await fetch(url, { headers, credentials: "include", cache: "no-store" });
+  if (!res.ok) {
+    throw new ApiError({
+      status: res.status,
+      code: `HTTP_${res.status}`,
+      message: `Export failed with HTTP ${res.status}`,
+    });
+  }
+  const blob = await res.blob();
+  const disposition = res.headers.get("Content-Disposition") || "";
+  const match = /filename="?([^"]+)"?/i.exec(disposition);
+  const filename = match?.[1] || defaultFilename;
+  const objectUrl = window.URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.URL.revokeObjectURL(objectUrl);
 }
 
 export async function getAuthStatus(): Promise<AuthStatus> {
@@ -1664,8 +1698,7 @@ export function getMetricsExportUrl(
   section: "releases" | "pull_requests" | "feature_flags" | "experiments" | "agents" | "events",
   params?: DashboardQueryFilters
 ): string {
-  const tok = getStoredAuthToken();
-  return `${API_BASE_URL}/api/v1/metrics/export${buildQuery({ ...params, section, token: tok || undefined })}`;
+  return `${API_BASE_URL}/api/v1/metrics/export${buildQuery({ ...params, section })}`;
 }
 
 // Phase 4: Persistent Scheduling
@@ -1876,12 +1909,35 @@ export async function updateNotificationPreferences(
   return data;
 }
 
-export function getWorkspaceStreamUrl(afterSeq = 0): string {
+export function buildStreamUrl(
+  path: string,
+  query?: Record<string, string | number | boolean | null | undefined>
+): string {
   const tok = getStoredAuthToken();
-  return `${API_BASE_URL}/api/v1/events/stream${buildQuery({
-    after_seq: afterSeq > 0 ? afterSeq : undefined,
+  return `${API_BASE_URL}${path}${buildQuery({
+    ...query,
     token: tok || undefined,
   })}`;
+}
+
+export function getWorkspaceStreamUrl(afterSeq = 0): string {
+  return buildStreamUrl("/api/v1/events/stream", {
+    after_seq: afterSeq > 0 ? afterSeq : undefined,
+  });
+}
+
+export function getAllExecutionsStreamUrl(): string {
+  return buildStreamUrl("/api/v1/agent-executions/stream");
+}
+
+export function getExecutionStreamUrl(executionId: string): string {
+  return buildStreamUrl(`/api/v1/agent-executions/${executionId}/stream`);
+}
+
+export function getAgentTaskStreamUrl(taskId: string, afterSeq = 0): string {
+  return buildStreamUrl(`/api/v1/agent/tasks/${taskId}/stream`, {
+    after_seq: afterSeq > 0 ? afterSeq : undefined,
+  });
 }
 
 export async function getDeepSystemHealth(): Promise<
@@ -2032,11 +2088,9 @@ export async function executeRolloutRollback(
 }
 
 export function getRolloutStreamUrl(rolloutId: string, afterSeq = 0): string {
-  const tok = getStoredAuthToken();
-  return `${API_BASE_URL}/api/v1/rollouts/${rolloutId}/stream${buildQuery({
+  return buildStreamUrl(`/api/v1/rollouts/${rolloutId}/stream`, {
     after_seq: afterSeq > 0 ? afterSeq : undefined,
-    token: tok || undefined,
-  })}`;
+  });
 }
 
 // Release Intelligence & Learning Engine (Phase 5)

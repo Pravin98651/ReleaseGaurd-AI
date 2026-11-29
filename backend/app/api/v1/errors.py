@@ -27,7 +27,6 @@ from app.services.policy_engine import (
     VerificationFailedError,
 )
 
-
 logger = logging.getLogger("releaseguard.errors")
 
 _RETRYABLE_HTTP_CODES = frozenset({408, 429, 502, 503, 504})

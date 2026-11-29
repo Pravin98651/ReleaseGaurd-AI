@@ -13,7 +13,8 @@ from typing import Any
 from app.core.config import get_settings
 from app.core.security import scrub_secrets
 
-_SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9._:/-]+$")
+_SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9._:@-]+$")
+_ALLOWED_CLI_SUBCOMMANDS = frozenset({"--version", "api", "evaluate"})
 
 
 class FlagsmithCLIError(Exception):
@@ -87,9 +88,17 @@ def resolve_flagsmith_profile(settings: Any | None = None) -> dict[str, Any]:
     }
 
 
-def _validate_safe_arg(value: str, label: str) -> str:
+def _validate_safe_arg(value: str, label: str, *, allow_at: bool = False) -> str:
     cleaned = (value or "").strip()
-    if not cleaned or not _SAFE_TOKEN_RE.match(cleaned):
+    if (
+        not cleaned
+        or ".." in cleaned
+        or "/" in cleaned
+        or "\\" in cleaned
+        or cleaned.startswith("-")
+        or not _SAFE_TOKEN_RE.match(cleaned)
+        or (not allow_at and "@" in cleaned)
+    ):
         raise FlagsmithCLIError(f"Invalid {label}: contains disallowed characters or is empty.")
     return cleaned
 
@@ -128,6 +137,8 @@ class FlagsmithCLIAdapter:
         expect_json: bool = False,
         extra_env: dict[str, str] | None = None,
     ) -> FlagsmithCLIResult:
+        if not args or args[0] not in _ALLOWED_CLI_SUBCOMMANDS:
+            raise FlagsmithCLIError("Disallowed Flagsmith CLI subcommand; only read-only commands are permitted.")
         bin_path = self.resolve_binary()
         if not bin_path:
             raise FlagsmithCLIError(f"Flagsmith CLI binary '{self.binary}' not found on PATH.")
@@ -265,7 +276,7 @@ class FlagsmithCLIAdapter:
         sdk_base = self.edge_api_url.removesuffix("/api/v1")
         args = ["evaluate", "-e", env_k, "--sdk-api-url", sdk_base, "--json"]
         if identifier:
-            ident = _validate_safe_arg(identifier, "identifier")
+            ident = _validate_safe_arg(identifier, "identifier", allow_at=True)
             args.extend(["--identity", ident])
         res = self._run(args, expect_json=True)
         return dict(res.parsed_json or {})

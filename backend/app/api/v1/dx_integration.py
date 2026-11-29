@@ -124,13 +124,14 @@ async def list_github_webhook_events(
 @dx_router.post("/integrations/github/events/{event_id}/retry", response_model=GitHubWebhookEventOut)
 async def retry_github_webhook_event(
     event_id: uuid.UUID,
+    request: Request,
     session: DBSession,
     _user: DeveloperOperator,
 ) -> GitHubWebhookEventOut:
     ev = await session.get(GitHubWebhookEvent, event_id)
     if ev is None:
         raise HTTPException(status_code=404, detail="Webhook event not found.")
-    gh = await build_github_client(session)
+    gh = await build_github_client(request.app, session)
     updated = await GitHubWebhookService.process_event(session, ev, github_client=gh)
     await session.commit()
     return GitHubWebhookEventOut.model_validate(updated)
@@ -162,7 +163,7 @@ async def receive_github_webhook(
             signature_header=signature,
             webhook_secret=secret or None,
         )
-        gh = await build_github_client(session)
+        gh = await build_github_client(request.app, session)
         await GitHubWebhookService.process_event(session, ev, payload=payload, github_client=gh)
         await session.commit()
         return GitHubWebhookEventOut.model_validate(ev)
@@ -174,6 +175,7 @@ async def receive_github_webhook(
 async def analyze_and_publish_pr(
     repository_id: uuid.UUID,
     pull_number: int,
+    request: Request,
     session: DBSession,
     _user: DeveloperOperator,
     body: PRPublishRequest | None = None,
@@ -194,7 +196,7 @@ async def analyze_and_publish_pr(
     if pr is None:
         raise HTTPException(status_code=404, detail="Pull request not found.")
     req = body or PRPublishRequest()
-    gh = await build_github_client(session)
+    gh = await build_github_client(request.app, session)
     chk = await GitHubStatusCheckService.publish_for_pr(
         session, repository=repo, pr=pr, policy_mode=req.policy_mode, github_client=gh
     )
@@ -259,6 +261,7 @@ async def get_pr_dx_status(
 async def publish_pr_summary_comment(
     repository_id: uuid.UUID,
     pull_number: int,
+    request: Request,
     session: DBSession,
     _user: DeveloperOperator,
 ) -> PullRequestCommentOut:
@@ -275,7 +278,7 @@ async def publish_pr_summary_comment(
     ).scalar_one_or_none()
     if repo is None or pr is None:
         raise HTTPException(status_code=404, detail="Repository or pull request not found.")
-    gh = await build_github_client(session)
+    gh = await build_github_client(request.app, session)
     cmt = await GitHubPullRequestCommentService.publish_or_update(
         session, repository=repo, pr=pr, github_client=gh
     )

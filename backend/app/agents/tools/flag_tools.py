@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from datetime import timedelta
 from typing import Any
@@ -36,6 +37,7 @@ from app.models import (
     PullRequestState,
     Repository,
     RolloutAction,
+    RolloutHistory,
 )
 from app.schemas.tools import (
     FlagsmithConfigureMultivariateSplitInput,
@@ -43,11 +45,9 @@ from app.schemas.tools import (
     FlagsmithCreateFlagInput,
     FlagsmithCreateFlagOutput,
     FlagsmithDeleteOrArchiveFlagInput,
+    FlagsmithDeleteOrArchiveFlagOutput,
     FlagsmithExplainIdentityInput,
     FlagsmithExplainIdentityOutput,
-    PlanFeatureRequestRolloutInput,
-    PlanFeatureRequestRolloutOutput,
-    FlagsmithDeleteOrArchiveFlagOutput,
     FlagsmithGetFlagStateInput,
     FlagsmithGetFlagStateOutput,
     FlagsmithListEnvironmentsInput,
@@ -66,10 +66,14 @@ from app.schemas.tools import (
     FlagsmithUpsertPercentageSegmentOutput,
     FlagsmithVerifyLiveStateInput,
     FlagsmithVerifyLiveStateOutput,
+    PlanFeatureRequestRolloutInput,
+    PlanFeatureRequestRolloutOutput,
     ScanFlagHealthInput,
     ScanFlagHealthOutput,
 )
 from app.services.policy_engine import PolicyEngine, is_production_environment
+
+logger = logging.getLogger("releaseguard.flag_tools")
 
 
 async def handle_flagsmith_list_projects(
@@ -611,6 +615,14 @@ async def handle_scan_flag_health(
         except Exception:  # noqa: BLE001
             scanned_refs_by_flag = None
 
+    # Check latest observed state-change timestamp per feature_flag_id
+    rh_stmt = select(RolloutHistory.feature_flag_id, func.max(RolloutHistory.created_at)).group_by(
+        RolloutHistory.feature_flag_id
+    )
+    latest_rollout_at = {
+        fid: ts for fid, ts in (await ctx.session.execute(rh_stmt)).all() if ts is not None
+    }
+
     health_inputs: list[FlagHealthInput] = []
     for f in flags:
         refs_for_flag = (
@@ -620,9 +632,17 @@ async def handle_scan_flag_health(
         )
         env_states = dict(f.env_states or {})
         has_partial = any(
-            0 < int(st.get("rollout_percentage") or 0) < 100
+            0 < int(st["rollout_percentage"]) < 100
+            if st.get("rollout_percentage") is not None
+            else False
             for st in env_states.values()
             if isinstance(st, dict)
+        )
+        # Avoid letting sync/health-scan DB updates reset flag age to 0 days
+        computed_last_changed = latest_rollout_at.get(f.id) or (
+            f.flagsmith_created_at or f.created_at
+            if (f.last_synced_at is not None or f.last_health_scan_at is not None)
+            else f.updated_at
         )
         health_inputs.append(
             FlagHealthInput(
@@ -638,6 +658,7 @@ async def handle_scan_flag_health(
                 has_active_experiment=f.id in active_exp_flag_ids,
                 has_active_rollout=has_partial,
                 repo_scanned=scanned_refs_by_flag is not None or bool(f.code_references),
+                last_changed_at=computed_last_changed,
                 flagsmith_created_at=f.flagsmith_created_at,
                 updated_at=f.updated_at,
                 created_at=f.created_at,
@@ -725,8 +746,8 @@ async def handle_flagsmith_delete_or_archive_flag(
         if wb_res.get("warning"):
             details["writeback_warning"] = wb_res["warning"]
             flag.lifecycle_details = details
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Flagsmith retirement writeback failed for %s: %s", flag.key, exc)
 
     await ctx.session.commit()
     return FlagsmithDeleteOrArchiveFlagOutput(
@@ -822,7 +843,9 @@ async def transition_flag_post_promotion(
     flag.lifecycle_details = details
     if client is not None and flag.flagsmith_project_id and flag.flagsmith_feature_id:
         try:
-            from app.services.flagsmith_writeback import write_back_lifecycle_to_flagsmith
+            from app.services.flagsmith_writeback import (
+                write_back_lifecycle_to_flagsmith,
+            )
 
             wb_res = await write_back_lifecycle_to_flagsmith(
                 session,
@@ -834,8 +857,8 @@ async def transition_flag_post_promotion(
             if wb_res.get("warning"):
                 details["writeback_warning"] = wb_res["warning"]
                 flag.lifecycle_details = details
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Post-promotion writeback skipped for %s: %s", flag.key, exc)
     return report
 
 

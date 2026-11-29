@@ -3,21 +3,14 @@
 from __future__ import annotations
 
 import json
-import uuid
 from datetime import timedelta
-from typing import Any
 
 import httpx
 import pytest
-
 from app.core.database import utcnow
-from app.core.security import compute_action_hash
 from app.integrations.flagsmith_client import FlagsmithAPIError, FlagsmithClient
 from app.main import create_app
 from app.models import (
-    Approval,
-    ApprovalCategory,
-    ApprovalStatus,
     Experiment,
     ExperimentStatus,
     FeatureFlag,
@@ -25,14 +18,8 @@ from app.models import (
 )
 from app.services.flagsmith_service import (
     FLAG_CATALOG,
-    TARGETING_PRESETS,
     FlagsmithGovernanceService,
     get_flag_safe_default,
-)
-from app.services.policy_engine import (
-    ApprovalExpiredError,
-    PolicyEngine,
-    classify_action,
 )
 
 

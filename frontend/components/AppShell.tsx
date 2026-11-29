@@ -124,14 +124,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">(() => {
-    if (typeof window !== "undefined") {
-      return window.localStorage.getItem("rg_theme") === "light" ? "light" : "dark";
-    }
-    return "dark";
-  });
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const themeLoadedRef = React.useRef(false);
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      if (typeof window !== "undefined") {
+        const stored = window.localStorage.getItem("rg_theme");
+        themeLoadedRef.current = true;
+        if (stored === "light" || stored === "dark") {
+          setTheme(stored);
+        }
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!themeLoadedRef.current) return;
     if (typeof document !== "undefined") {
       document.documentElement.classList.remove("dark", "light");
       document.documentElement.classList.add(theme);
@@ -157,7 +167,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const activeUser = authStatus?.user;
   const authBlocked = Boolean(authStatus?.require_auth && !authStatus.authenticated);
 
-  if (pathname === "/") {
+  if (pathname === "/" || pathname.startsWith("/shared/")) {
     return <>{children}</>;
   }
 

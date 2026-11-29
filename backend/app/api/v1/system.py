@@ -73,9 +73,12 @@ async def _integration_flags(session: AsyncSession) -> tuple[bool, bool]:
     )
     providers = {row[0] for row in (await session.execute(stmt)).all()}
     cfg = get_settings()
+    from app.integrations.flagsmith_cli import resolve_flagsmith_profile
+
+    fs_profile = resolve_flagsmith_profile(cfg)
     github_connected = (IntegrationProvider.GITHUB in providers) or bool(cfg.GITHUB_PAT.strip())
     flagsmith_connected = (IntegrationProvider.FLAGSMITH in providers) or bool(
-        cfg.FLAGSMITH_ORG_TOKEN.strip()
+        fs_profile["org_token"]
     )
     return github_connected, flagsmith_connected
 
@@ -505,6 +508,9 @@ async def _collect_integration_diagnostics(
         .all()
     )
 
+    from app.integrations.flagsmith_cli import resolve_flagsmith_profile
+
+    fs_profile = resolve_flagsmith_profile(cfg)
     gh_conn = by_provider.get(IntegrationProvider.GITHUB)
     fs_conn = by_provider.get(IntegrationProvider.FLAGSMITH)
     gemini_client = build_gemini_client_from_app(request.app, model_override=ws.gemini_model)
@@ -528,7 +534,7 @@ async def _collect_integration_diagnostics(
         "flagsmith": {
             "status": fs_conn.status.value
             if fs_conn
-            else ("connected" if cfg.FLAGSMITH_ORG_TOKEN.strip() else "disconnected"),
+            else ("connected" if fs_profile["org_token"] else "disconnected"),
             "account": fs_conn.external_account_name if fs_conn else None,
             "analytics_mode": ws.flagsmith_analytics_mode.value,
             "capability_probed_at": ensure_utc(ws.flagsmith_capability_probed_at).isoformat()
@@ -539,7 +545,7 @@ async def _collect_integration_diagnostics(
             else None,
             "configured": bool(
                 (fs_conn and fs_conn.status == IntegrationStatus.CONNECTED)
-                or cfg.FLAGSMITH_ORG_TOKEN.strip()
+                or fs_profile["org_token"]
             ),
         },
         "gemini": {
@@ -818,7 +824,10 @@ async def get_agent_governance_status(
     _: AuthenticatedOperator,
 ) -> dict[str, Any]:
     """Return live Flagsmith fail-closed agent governance status."""
-    from app.integrations.flagsmith_links import build_environment_url, build_feature_url
+    from app.integrations.flagsmith_links import (
+        build_environment_url,
+        build_feature_url,
+    )
     from app.services.agent_governance import get_agent_governance_state
 
     gov = await get_agent_governance_state()
@@ -846,7 +855,10 @@ async def get_flagsmith_observability(
     probe_mcp: bool = False,
 ) -> dict[str, Any]:
     """Live observability across Flagsmith Management REST, CLI v2, MCP, and deployment mode."""
-    from app.integrations.flagsmith_cli import FlagsmithCLIAdapter, resolve_flagsmith_profile
+    from app.integrations.flagsmith_cli import (
+        FlagsmithCLIAdapter,
+        resolve_flagsmith_profile,
+    )
     from app.integrations.flagsmith_client import FlagsmithAPIError, FlagsmithClient
     from app.integrations.flagsmith_mcp import FlagsmithMCPError, FlagsmithMCPManager
 

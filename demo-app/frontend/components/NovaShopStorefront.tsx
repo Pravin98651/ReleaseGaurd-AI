@@ -498,13 +498,20 @@ export function NovaShopStorefront({ initialConfig }: NovaShopStorefrontProps) {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                setBackendError(null);
                 void fetchSearchResults(initialConfig.demoApiUrl, {
                   q: searchQuery,
                   user_id: userId,
-                }).then((r) => {
-                  setSearchAlgo(r.variation_key);
-                  setSearchResults(r.results);
-                });
+                  subscription_plan: subscriptionPlan,
+                  user_type: userType,
+                })
+                  .then((r) => {
+                    setSearchAlgo(r.variation_key);
+                    setSearchResults(r.results);
+                  })
+                  .catch((err) => {
+                    setBackendError(err instanceof Error ? err.message : "Product search failed");
+                  });
               }}
               className="flex gap-2"
             >
@@ -564,15 +571,22 @@ export function NovaShopStorefront({ initialConfig }: NovaShopStorefrontProps) {
               <button
                 type="button"
                 onClick={() => {
+                  setBackendError(null);
                   void fetchRecommendations(initialConfig.demoApiUrl, {
                     user_id: userId,
                     cart_skus: cart.filter((i) => i.quantity > 0).map((i) => i.sku),
                     subscription_plan: subscriptionPlan,
                     user_type: userType,
-                  }).then((r) => {
-                    setRecAlgo(r.variation_key);
-                    setRecProducts(r.products);
-                  });
+                  })
+                    .then((r) => {
+                      setRecAlgo(r.variation_key);
+                      setRecProducts(r.products);
+                    })
+                    .catch((err) => {
+                      setBackendError(
+                        err instanceof Error ? err.message : "Failed to load recommendations"
+                      );
+                    });
                 }}
                 className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
               >

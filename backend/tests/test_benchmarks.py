@@ -10,9 +10,6 @@ from typing import Any
 
 import httpx
 import pytest
-from httpx import ASGITransport
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-
 from app.core.config import Settings
 from app.main import bootstrap_workspace_defaults, create_app
 from app.models.benchmarks import (
@@ -30,7 +27,9 @@ from app.services.benchmark_service import (
     percentile,
     validate_benchmark_environment,
 )
+from httpx import ASGITransport
 from scripts.run_benchmark import main as cli_main
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 
 async def _make_benchmark_app(

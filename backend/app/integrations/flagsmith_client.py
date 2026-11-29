@@ -8,6 +8,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from app.core.security import redact_dict, scrub_secrets
+
 _RETRYABLE_STATUS_CODES = frozenset({429, 502, 503})
 _IDEMPOTENT_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -21,10 +23,11 @@ class FlagsmithAPIError(Exception):
         message: str,
         details: dict[str, Any] | None = None,
     ) -> None:
-        super().__init__(message)
+        safe_msg = scrub_secrets(str(message))
+        super().__init__(safe_msg)
         self.status_code = status_code
-        self.message = message
-        self.details = details or {}
+        self.message = safe_msg
+        self.details = redact_dict(details or {})
 
 
 def _extract_items(payload: Any) -> list[dict[str, Any]]:
@@ -228,15 +231,52 @@ class FlagsmithClient:
     # Projects & Environments (Caching use_v2_feature_versioning)
     # ------------------------------------------------------------------
 
+    async def _mgmt_paginated(
+        self,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        allow_statuses: set[int] | None = None,
+        max_pages: int = 20,
+    ) -> list[dict[str, Any]]:
+        """Fetch all pages of a DRF-paginated Flagsmith Management endpoint safely."""
+        items: list[dict[str, Any]] = []
+        resp = await self._mgmt("GET", path, params=params, allow_statuses=allow_statuses)
+        if allow_statuses and resp.status_code in allow_statuses and resp.status_code >= 400:
+            return items
+        payload = resp.json()
+        items.extend(_extract_items(payload))
+        next_url = payload.get("next") if isinstance(payload, dict) else None
+        seen_urls: set[str] = set()
+        pages = 1
+        while isinstance(next_url, str) and next_url.strip() and pages < max_pages:
+            if next_url in seen_urls:
+                break
+            seen_urls.add(next_url)
+            target = (
+                next_url
+                if next_url.startswith(("http://", "https://"))
+                else f"{self.host_origin}/{next_url.lstrip('/')}"
+            )
+            page_resp = await self._request(
+                "GET",
+                target,
+                headers=self._mgmt_headers(),
+                allow_statuses=allow_statuses,
+            )
+            page_payload = page_resp.json()
+            items.extend(_extract_items(page_payload))
+            next_url = page_payload.get("next") if isinstance(page_payload, dict) else None
+            pages += 1
+        return items
+
     async def list_projects(self) -> list[dict[str, Any]]:
         """List Flagsmith projects accessible to the org token."""
-        resp = await self._mgmt("GET", "/projects/")
-        return _extract_items(resp.json())
+        return await self._mgmt_paginated("/projects/")
 
     async def list_environments(self, project_id: int) -> list[dict[str, Any]]:
         """List environments for a project and cache use_v2_feature_versioning per env_key."""
-        resp = await self._mgmt("GET", f"/projects/{project_id}/environments/")
-        envs = _extract_items(resp.json())
+        envs = await self._mgmt_paginated(f"/projects/{project_id}/environments/")
         for env in envs:
             api_key = env.get("api_key")
             if api_key:
@@ -282,8 +322,7 @@ class FlagsmithClient:
 
     async def list_flags(self, project_id: int) -> list[dict[str, Any]]:
         """List features in a Flagsmith project."""
-        resp = await self._mgmt("GET", f"/projects/{project_id}/features/")
-        return _extract_items(resp.json())
+        return await self._mgmt_paginated(f"/projects/{project_id}/features/")
 
     async def get_flag(self, project_id: int, feature_id: int) -> dict[str, Any]:
         """Get single project feature definition."""
@@ -384,8 +423,7 @@ class FlagsmithClient:
 
     async def list_segments(self, project_id: int) -> list[dict[str, Any]]:
         """List segments for a project."""
-        resp = await self._mgmt("GET", f"/projects/{project_id}/segments/")
-        return _extract_items(resp.json())
+        return await self._mgmt_paginated(f"/projects/{project_id}/segments/")
 
     async def upsert_percentage_split_segment(
         self,
@@ -496,6 +534,14 @@ class FlagsmithClient:
                 it["version_uuid"] = it["environment_feature_version"]
             it["feature_state_value"] = _normalize_feature_state_value(it.get("feature_state_value"))
         return items
+
+    async def get_flag_state(self, env_key: str, feature_id: int) -> dict[str, Any]:
+        """Return base environment feature state dict for drift detection and gateway reads."""
+        states = await self.get_environment_feature_states(env_key, feature_id=feature_id)
+        base_fs, _ = self._partition_feature_states(states)
+        if base_fs is not None:
+            return base_fs
+        return dict(states[0]) if states else {}
 
     async def get_edge_flags(self, env_key: str) -> list[dict[str, Any]]:
         """Read SDK-equivalent environment flags from Flagsmith Edge Flags API."""
@@ -911,6 +957,16 @@ class FlagsmithClient:
                 if feat_info.get("name") == flag_key:
                     edge_state = dict(ef)
                     break
+            if (
+                edge_state is not None
+                and expected_enabled is not None
+                and expected_percentage in {None, 0, 100}
+            ):
+                edge_enabled = bool(edge_state.get("enabled", False))
+                if edge_enabled != expected_enabled:
+                    mismatches.append(
+                        f"Expected Edge enabled={expected_enabled}, got {edge_enabled}."
+                    )
 
         return {
             "matches": len(mismatches) == 0,

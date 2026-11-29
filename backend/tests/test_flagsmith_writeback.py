@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.models import FeatureFlag, FlagLifecycleStatus, FlagType
 from app.services.flagsmith_writeback import (
     MARKER_END,
@@ -12,6 +10,7 @@ from app.services.flagsmith_writeback import (
     merge_releaseguard_description_block,
     write_back_lifecycle_to_flagsmith,
 )
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 def test_merge_description_block_idempotent_and_preserves_human_text() -> None:

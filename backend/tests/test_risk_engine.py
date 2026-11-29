@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from httpx import ASGITransport, AsyncClient
-
 from app.main import bootstrap_workspace_defaults, create_app
 from app.models import (
     DataSufficiency,
@@ -26,6 +24,7 @@ from app.services.risk_engine.analyzers_code_deps_hist import (
     DependencyImpactAnalyzer,
     HistoricalFailureAnalyzer,
 )
+from httpx import ASGITransport, AsyncClient
 
 
 @pytest.mark.asyncio

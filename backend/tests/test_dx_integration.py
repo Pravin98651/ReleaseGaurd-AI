@@ -8,8 +8,6 @@ import json
 
 import httpx
 import pytest
-from httpx import ASGITransport, AsyncClient
-
 from app.main import bootstrap_workspace_defaults, create_app
 from app.models import (
     AnalysisStatus,
@@ -35,6 +33,7 @@ from app.services.dx import (
     ReleaseReadinessReportService,
     ShareableReportService,
 )
+from httpx import ASGITransport, AsyncClient
 
 
 @pytest.mark.asyncio

@@ -1,7 +1,7 @@
 # ReleaseGuard AI — Database Schema & Policy Engine Specification
 
 > **Document Scope:** Phase 1 authoritative PostgreSQL/SQLite database schema (15 tables), encryption architecture, and Category A/B/C Policy Engine & Human Approval invariants.
-> **Related Specs:** [System Architecture](file:///c:/Projects/ReleaseGuard%20AI/docs/architecture.md) | [API & Tool Contracts](file:///c:/Projects/ReleaseGuard%20AI/docs/api.md)
+> **Related Specs:** [System Architecture](architecture.md) | [API & Tool Contracts](api.md)
 
 ---
 
@@ -407,7 +407,7 @@ Single-row (or per-workspace) persisted configuration editable from `/settings`.
 | `singleton_key` | `VARCHAR(32)` | `NOT NULL`, `UNIQUE`, default `'default'` | Enforces singleton row |
 | `category_b_requires_confirmation` | `BOOLEAN` | `NOT NULL`, default `true` | Policy toggle for Category B actions |
 | `approval_ttl_seconds` | `INTEGER` | `NOT NULL`, default `900` | Expiration TTL for new approvals (`60..86400`) |
-| `gemini_model` | `VARCHAR(100)` | `NOT NULL`, default `'gemini-2.5-flash'` | Active Gemini model name |
+| `gemini_model` | `VARCHAR(100)` | `NOT NULL`, default `'gemini-3.5-flash-lite'` | Active Gemini model name |
 | `flagsmith_analytics_mode` | `VARCHAR(50)` | `NOT NULL`, default `'tracked_event_fallback'` | Enum: `flagsmith_native`, `tracked_event_fallback` |
 | `flagsmith_capability_probed_at` | `TIMESTAMPTZ` | nullable | Last Flagsmith experiment capability probe time |
 | `default_guardrails` | `JSONBCompat` | `NOT NULL`, default `{}` | `{min_exposures: 100, max_expected_loss: 0.005, guardrail_max_error_rate: 0.05, soft_error_delta: 0.015, hard_error_delta: 0.030}` |

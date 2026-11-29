@@ -7,9 +7,6 @@ from datetime import timedelta
 
 import httpx
 import pytest
-from httpx import ASGITransport
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-
 from app.core.database import utcnow
 from app.main import bootstrap_workspace_defaults, create_app
 from app.models import (
@@ -43,6 +40,8 @@ from app.models import (
     SpecialistRole,
     ValidationStatus,
 )
+from httpx import ASGITransport
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 
 @pytest.mark.asyncio

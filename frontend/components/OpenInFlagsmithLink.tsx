@@ -14,10 +14,12 @@ export function OpenInFlagsmithLink({
   className?: string;
 }) {
   if (!href) return null;
+  const trimmed = href.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return null;
 
   return (
     <a
-      href={href}
+      href={trimmed}
       target="_blank"
       rel="noopener noreferrer"
       className={cn(

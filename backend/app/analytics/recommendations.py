@@ -139,6 +139,10 @@ def evaluate_recommendation(
         else ""
     )
 
+    aband = analysis.guardrails.checkout_abandoned
+    aband_delta = aband.treatment_rate - aband.control_rate
+    abandonment_breach = n_t >= 30 and n_c >= 30 and aband_delta >= 0.12
+
     # Priority 1: Recommend Rollback
     max_err_breach = (
         n_t >= 30
@@ -153,7 +157,7 @@ def evaluate_recommendation(
         and loss_ctrl < 0.001
     )
 
-    if max_err_breach or hard_delta_breach or severe_conversion_loss:
+    if max_err_breach or hard_delta_breach or abandonment_breach or severe_conversion_loss:
         triggers: list[RecommendationTrigger] = []
         if max_err_breach:
             triggers.extend(
@@ -204,6 +208,17 @@ def evaluate_recommendation(
                         description="Treatment error exceeds control + hard_error_delta with >= 95% probability",
                     ),
                 ]
+            )
+        if abandonment_breach:
+            triggers.append(
+                RecommendationTrigger(
+                    metric="checkout_abandoned_delta",
+                    actual_value=aband_delta,
+                    threshold=0.12,
+                    operator=">=",
+                    met=True,
+                    description="Treatment checkout abandonment rate increased by >= 12 percentage points vs control",
+                )
             )
         if severe_conversion_loss:
             triggers.extend(
@@ -361,6 +376,7 @@ def evaluate_recommendation(
     # Priority 4: Expand Rollout
     guardrail_warning = (
         pf.breached
+        or abandonment_breach
         or prob_soft >= 0.80
         or prob_hard >= 0.95
         or (err_mean_t >= cfg.guardrail_max_error_rate and prob_max_err >= 0.90)
@@ -507,7 +523,7 @@ def map_flagsmith_native_results(
     stale = False
     if isinstance(as_of_raw, str) and as_of_raw.strip():
         try:
-            ts = datetime.fromisoformat(as_of_raw.strip().replace("Z", "+00:00"))
+            ts = datetime.fromisoformat(as_of_raw.strip())
             age_hours = (datetime.now(UTC) - ts).total_seconds() / 3600.0
             stale = age_hours > max_stale_hours
         except ValueError:

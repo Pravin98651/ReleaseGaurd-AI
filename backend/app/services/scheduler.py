@@ -105,6 +105,7 @@ class SchedulerService:
         self.last_error: str | None = None
         self.ticks_completed: int = 0
         self.started_at: datetime | None = None
+        self._startup_recovered = False
 
     def get_session_factory(self) -> async_sessionmaker[AsyncSession]:
         if self._explicit_factory is not None:
@@ -116,7 +117,8 @@ class SchedulerService:
     async def start(self) -> None:
         if self._running:
             return
-        await self.recover_stale_runs()
+        if not self._startup_recovered:
+            await self.recover_stale_runs()
         self._running = True
         self.started_at = utcnow()
         self._task = asyncio.create_task(self._poll_loop(), name=f"rg-{self.instance_id}")
@@ -216,6 +218,7 @@ class SchedulerService:
 
             await session.commit()
 
+        self._startup_recovered = True
         return {
             "recovered_executions": stale_execs,
             "cleared_locks": cleared_locks,
@@ -385,7 +388,19 @@ class SchedulerService:
                                 row.execution_status = JobExecutionStatus.RETRYING
                                 row.retry_count = attempt + 1
                                 row.error_details = last_err_text
-                                await retry_session.commit()
+                            # Extend lease across retry backoff so another worker cannot double-claim
+                            await retry_session.execute(
+                                update(ScheduledJob)
+                                .where(
+                                    ScheduledJob.id == job_id,
+                                    ScheduledJob.locked_by == self.instance_id,
+                                )
+                                .values(
+                                    locked_until=utcnow()
+                                    + timedelta(seconds=max(30, retry_delay + timeout_seconds + 15))
+                                )
+                            )
+                            await retry_session.commit()
                         await asyncio.sleep(retry_delay)
                     else:
                         break
@@ -707,15 +722,17 @@ class SchedulerService:
         repo_id = uuid.UUID(str(cfg["repository_id"])) if cfg.get("repository_id") else None
         out = await handle_scan_flag_health(ctx, ScanFlagHealthInput(project_id=pid, repository_id=repo_id))
         try:
-            from app.services.flagsmith_audit import detect_out_of_band_flagsmith_changes
+            from app.services.flagsmith_audit import (
+                detect_out_of_band_flagsmith_changes,
+            )
 
             oob = await detect_out_of_band_flagsmith_changes(session)
             out["out_of_band_poll"] = {
                 "checked": oob.get("checked"),
                 "out_of_band_count": oob.get("out_of_band_count", 0),
             }
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Out-of-band Flagsmith poll skipped during health scan: %s", exc)
         unhealthy = int(out.get("unhealthy_flags", 0))
         if unhealthy > 0:
             await create_notification(

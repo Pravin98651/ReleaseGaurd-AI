@@ -8,10 +8,6 @@ from typing import Any
 
 import httpx
 import pytest
-from httpx import ASGITransport
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-
 from app.core.database import utcnow
 from app.core.security import hash_password, issue_auth_token
 from app.main import bootstrap_workspace_defaults, create_app
@@ -39,6 +35,9 @@ from app.models import (
 )
 from app.services.cron_utils import ParsedCron, validate_custom_schedule_prompt
 from app.services.scheduler import JobAlreadyRunningError, SchedulerService
+from httpx import ASGITransport
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 
 class _FakeResponse:

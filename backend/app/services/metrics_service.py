@@ -397,9 +397,9 @@ def compute_flag_metrics(data: dict[str, Any], flt: FilterWindowMeta) -> dict[st
                 continue
             envs_view[env_name] = {
                 "enabled": bool(st.get("enabled", False)),
-                "rollout_percentage": int(
-                    st.get("rollout_percentage") or (100 if st.get("enabled") else 0)
-                ),
+                "rollout_percentage": int(st["rollout_percentage"])
+                if st.get("rollout_percentage") is not None
+                else (100 if st.get("enabled") else 0),
                 "version_uuid": st.get("version_uuid"),
             }
 

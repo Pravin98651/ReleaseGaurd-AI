@@ -740,6 +740,7 @@ async def execute_approval_request(
     *,
     decided_by_id: uuid.UUID | None,
     comment: str | None = None,
+    enforce_distinct_approver: bool | None = None,
 ) -> Approval:
     """Run PolicyEngine single-use atomic lock, drift check, execution, and verification."""
     norm = _normalize_action(approval.action_type)
@@ -784,4 +785,5 @@ async def execute_approval_request(
         executor=executor,
         post_verifier=post_verifier,
         rollout_recorder_context=rollout_ctx,
+        enforce_distinct_approver=enforce_distinct_approver,
     )

@@ -41,16 +41,14 @@ REPO_ROOT = BACKEND_DIR.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.core.config import get_settings  # noqa: E402
-from app.core.database import dispose_engine, get_session_factory  # noqa: E402
-from app.integrations.flagsmith_client import FlagsmithClient  # noqa: E402
-from app.integrations.github_client import GitHubClient  # noqa: E402
-from app.models import (  # noqa: E402
-    Approval,
+from app.core.config import get_settings
+from app.core.database import dispose_engine, get_session_factory
+from app.integrations.flagsmith_client import FlagsmithClient
+from app.integrations.github_client import GitHubClient
+from app.models import (
     Experiment,
     ExperimentEvent,
     ExperimentStatus,
-    FeatureFlag,
     PullRequest,
     PullRequestState,
 )

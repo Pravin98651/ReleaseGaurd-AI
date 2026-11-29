@@ -717,17 +717,20 @@ def investigate_incident(
             )
 
         for pr in pull_requests:
+            pr_state = str(_attr(pr, "state", "open")).lower()
+            merged_ts = _parse_utc(_attr(pr, "merged_at"))
+            if pr_state != "merged" and merged_ts is None:
+                continue
             pr_ts = (
-                _parse_utc(_attr(pr, "merged_at"))
-                or _parse_utc(_attr(pr, "updated_at"))
+                merged_ts
                 or _parse_utc(_attr(pr, "created_at"))
+                or _parse_utc(_attr(pr, "updated_at"))
             )
             if pr_ts is None:
                 continue
             if abs((pr_ts - spike_onset_at).total_seconds()) > max_delta_secs:
                 continue
 
-            pr_state = str(_attr(pr, "state", "open")).lower()
             weight = 0.85 if pr_state == "merged" else 0.65
             score, delta_min, relation = _score_temporal_proximity(
                 event_ts=pr_ts,

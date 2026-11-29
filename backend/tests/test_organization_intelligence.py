@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from httpx import ASGITransport, AsyncClient
-
 from app.main import bootstrap_workspace_defaults, create_app
 from app.models import (
     CoordinatedPlanStatus,
@@ -28,6 +26,7 @@ from app.services.organization import (
     ReleaseCoordinationEngine,
     RepositoryHealthScoringService,
 )
+from httpx import ASGITransport, AsyncClient
 
 
 @pytest.mark.asyncio

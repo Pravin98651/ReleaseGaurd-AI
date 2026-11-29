@@ -68,6 +68,16 @@ class BayesianCountsInput(BaseModel):
                 f"treatment_errors ({self.treatment_errors}) cannot exceed "
                 f"treatment_exposures ({self.treatment_exposures})"
             )
+        if self.control_abandoned > self.control_exposures:
+            raise ValueError(
+                f"control_abandoned ({self.control_abandoned}) cannot exceed "
+                f"control_exposures ({self.control_exposures})"
+            )
+        if self.treatment_abandoned > self.treatment_exposures:
+            raise ValueError(
+                f"treatment_abandoned ({self.treatment_abandoned}) cannot exceed "
+                f"treatment_exposures ({self.treatment_exposures})"
+            )
         return self
 
 
@@ -443,7 +453,9 @@ def run_bayesian_analysis(
         abs_diff_samples[i] = diff
         abs_diff_sum += diff
 
-        rel = diff / max(1e-9, pc)
+        rel = diff / max(1e-3, pc)
+        if k_c == 0 and rel > 25.0:
+            rel = 25.0
         rel_lift_samples[i] = rel
         rel_lift_sum += rel
 

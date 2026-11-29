@@ -338,9 +338,17 @@ def _env_state_summary(flag: FeatureFlag, env_filter: str | None) -> tuple[bool,
     valid = [s for s in target_states if s]
     if not valid:
         return False, True, False
-    pcts = [int(s.get("rollout_percentage") or (100 if s.get("enabled") else 0)) for s in valid]
+    pcts = [
+        int(s["rollout_percentage"])
+        if s.get("rollout_percentage") is not None
+        else (100 if s.get("enabled") else 0)
+        for s in valid
+    ]
     is_gradual = any(0 < p < 100 for p in pcts)
-    is_enabled = not is_gradual and any(p == 100 or bool(s.get("enabled")) for p, s in zip(pcts, valid))
+    is_enabled = not is_gradual and any(
+        p == 100 or (s.get("rollout_percentage") is None and bool(s.get("enabled")))
+        for p, s in zip(pcts, valid)
+    )
     is_disabled = not is_gradual and not is_enabled
     return is_enabled, is_disabled, is_gradual
 

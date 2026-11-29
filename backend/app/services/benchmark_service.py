@@ -539,20 +539,20 @@ def compute_aggregate_summary(runs: list[BenchmarkRun]) -> dict[str, Any]:
 
 def check_integration_readiness(cfg: Settings | None = None) -> dict[str, Any]:
     """Inspect configured integrations without leaking secrets."""
+    from app.integrations.flagsmith_cli import resolve_flagsmith_profile
+
     settings = cfg or get_settings()
+    profile = resolve_flagsmith_profile(settings)
     flagsmith_ready = bool(
-        settings.FLAGSMITH_ORG_TOKEN.strip()
-        and settings.FLAGSMITH_PROJECT_ID.strip()
-        and (
-            settings.FLAGSMITH_DEV_ENV_KEY.strip()
-            or settings.FLAGSMITH_STAGING_ENV_KEY.strip()
-        )
+        profile["org_token"]
+        and profile["project_id"]
+        and (profile["dev_env_key"] or profile["staging_env_key"])
     )
     github_ready = bool(settings.GITHUB_PAT.strip() or settings.GITHUB_CLIENT_ID.strip())
     gemini_ready = bool(settings.GEMINI_API_KEY.strip())
     return {
         "flagsmith_configured": flagsmith_ready,
-        "flagsmith_project_id": settings.FLAGSMITH_PROJECT_ID or None,
+        "flagsmith_project_id": profile["project_id"] or None,
         "github_configured": github_ready,
         "gemini_configured": gemini_ready,
         "app_env": settings.APP_ENV,
@@ -590,16 +590,19 @@ async def _run_flag_setup_live(
     benchmark_id: str,
 ) -> tuple[list[_StageDraft], bool, BenchmarkEvidenceClassification, dict[str, Any]]:
     """Execute Workflow B (flag_setup) against live Flagsmith API in non-prod with cleanup."""
+    from app.integrations.flagsmith_cli import resolve_flagsmith_profile
+
+    profile = resolve_flagsmith_profile(settings)
     env_key = (
-        settings.FLAGSMITH_STAGING_ENV_KEY
-        if environment == "staging" and settings.FLAGSMITH_STAGING_ENV_KEY
-        else settings.FLAGSMITH_DEV_ENV_KEY
+        profile["staging_env_key"]
+        if environment == "staging" and profile["staging_env_key"]
+        else profile["dev_env_key"]
     )
-    project_id = int(settings.FLAGSMITH_PROJECT_ID)
+    project_id = int(profile["project_id"])
     client = FlagsmithClient(
-        org_token=settings.FLAGSMITH_ORG_TOKEN,
-        api_url=settings.FLAGSMITH_API_URL,
-        edge_api_url=settings.FLAGSMITH_EDGE_API_URL,
+        org_token=profile["org_token"],
+        api_url=profile["api_url"],
+        edge_api_url=profile["edge_api_url"],
     )
     stages: list[_StageDraft] = []
     stage_map = {st.stage_key: st for st in baseline.stages}
@@ -685,7 +688,7 @@ async def _run_flag_setup_live(
                 details={"segment_count": len(segments), "env_state_count": len(live_states)},
             )
         )
-    except (FlagsmithAPIError, Exception) as exc:
+    except (FlagsmithAPIError, RuntimeError, ValueError, TypeError, OSError) as exc:
         overall_success = False
         metadata["error"] = str(exc)
         stages.append(
@@ -715,12 +718,12 @@ async def _run_flag_setup_live(
                 await client.delete_flag(project_id=project_id, feature_id=created_flag_id)
                 cleanup_calls += 1
                 cleanup_status = "deleted"
-            except Exception:
+            except (FlagsmithAPIError, RuntimeError, ValueError, TypeError, OSError):
                 try:
                     await client.archive_flag(project_id=project_id, feature_id=created_flag_id)
                     cleanup_calls += 1
                     cleanup_status = "archived_fallback"
-                except Exception as cleanup_exc:
+                except (FlagsmithAPIError, RuntimeError, ValueError, TypeError, OSError) as cleanup_exc:
                     cleanup_ok = False
                     cleanup_status = f"failed: {cleanup_exc}"
         s4_dur = time.monotonic() - s4_t0

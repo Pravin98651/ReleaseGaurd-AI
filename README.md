@@ -144,8 +144,8 @@ flowchart TB
     end
 
     BE <--> ORCH
-    BE <--> DB["PostgreSQL 16 (:5432) — Alembic 0001–0015"]
-    BE <--> SCHED["APScheduler + Notification & SSE Bus"]
+    BE <--> DB["PostgreSQL 16 (:5432) — Alembic 0001–0016"]
+    BE <--> SCHED["SchedulerService (DB Leases) + Notification & SSE Bus"]
 
     subgraph GW["Unified FlagsmithGateway"]
         REST["REST Client (Mgmt v1/v2 + Edge)"]
@@ -171,7 +171,7 @@ flowchart TB
 | Layer | Technologies |
 |---|---|
 | **Frontend** | Next.js 16 (`App Router`, Turbopack), React 19, TypeScript 5, Tailwind CSS 4, Recharts, Lucide Icons |
-| **Backend** | Python 3.14, FastAPI, Pydantic v2, Pydantic Settings, SQLAlchemy 2 (async), Alembic (`0001`–`0015`), `httpx`, `cryptography` (Fernet) |
+| **Backend** | Python 3.14, FastAPI, Pydantic v2, Pydantic Settings, SQLAlchemy 2 (async), Alembic (`0001`–`0016`), `httpx`, `cryptography` (Fernet) |
 | **AI & Orchestration** | LangGraph (`StateGraph`), Google Gemini (`google-genai`, `AFC = Disabled`), deterministic Python math (`math`, `random.Random`) |
 | **Integrations** | Flagsmith Management v1/v2 + Edge + Events API, Flagsmith CLI `v2.0.0`, Official Flagsmith MCP Server (`https://mcp.flagsmith.com`), GitHub REST & Git Data API |
 | **Database** | PostgreSQL 16 (primary runtime), SQLite (`aiosqlite`, local/CI test fallback) |
@@ -198,8 +198,6 @@ flowchart TB
 
 ### NovaShop Checkout Storefront (`:3001` Flagsmith SDK + Simulator)
 ![NovaShop Demo](docs/screenshots/07-novashop-demo.png)
-
-*(Note: [`01-dashboard.png`](docs/screenshots/01-dashboard.png) and [`02-pull-requests.png`](docs/screenshots/02-pull-requests.png) in `docs/screenshots/` predate the `flag_type` enum normalization fix and show an old validation error banner, so they are intentionally excluded from this showcase.)*
 
 ---
 
@@ -283,12 +281,12 @@ All environment variables are declared in [`backend/app/core/config.py`](backend
 | **Database** | `POSTGRES_*`, `DATABASE_URL`, `USE_SQLITE_FALLBACK`, `AUTO_CREATE_TABLES` | **Yes** | `postgresql+asyncpg://releaseguard:releaseguard@postgres:5432/releaseguard` |
 | **Authentication & RBAC** | `REQUIRE_AUTH`, `AUTH_SESSION_TTL_SECONDS`, `AUTH_OPERATOR_EMAIL`, `AUTH_OPERATOR_PASSWORD` | **Yes** (password req. when auth enabled) | `true`, `operator@releaseguard.local` |
 | **Gemini AI** | `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional *(live AI)* | `gemini-3.5-flash-lite` |
-| **GitHub** | `GITHUB_PAT`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_OAUTH_REDIRECT_URI` | Optional *(live GitHub)* | `http://localhost:3000/settings?github_callback=1` |
+| **GitHub** | `GITHUB_PAT`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_OAUTH_REDIRECT_URI`, `GITHUB_WEBHOOK_SECRET` | Optional *(live GitHub)* | `http://localhost:3000/settings?github_callback=1` |
 | **Flagsmith Cloud** | `FLAGSMITH_DEPLOYMENT_MODE`, `FLAGSMITH_API_URL`, `FLAGSMITH_EDGE_API_URL`, `FLAGSMITH_ORG_TOKEN`, `FLAGSMITH_PROJECT_ID`, `FLAGSMITH_DEV_ENV_KEY`, `FLAGSMITH_STAGING_ENV_KEY`, `FLAGSMITH_PROD_ENV_KEY` | Optional *(live Flagsmith)* | `cloud`, `https://api.flagsmith.com/api/v1` |
 | **Flagsmith CLI v2 & MCP** | `FLAGSMITH_CLI_BIN`, `FLAGSMITH_CLI_TIMEOUT_SECONDS`, `FLAGSMITH_MCP_ENABLED`, `FLAGSMITH_MCP_URL`, `FLAGSMITH_MCP_TIMEOUT_SECONDS` | Optional | `flagsmith`, `https://mcp.flagsmith.com` |
 | **Self-Hosted Overrides** | `FLAGSMITH_SELF_HOSTED_API_URL`, `FLAGSMITH_SELF_HOSTED_ORG_TOKEN`, `FLAGSMITH_SELF_HOSTED_PROJECT_ID`, `FLAGSMITH_SELF_HOSTED_*_ENV_KEY` | Optional | `http://localhost:8200/api/v1` |
 | **Governance & Analytics** | `FLAGSMITH_GOVERNANCE_CACHE_TTL_SECONDS`, `CATEGORY_B_REQUIRES_CONFIRMATION`, `APPROVAL_TTL_SECONDS`, `BAYESIAN_MC_SAMPLES`, `BAYESIAN_MIN_EXPOSURES`, `EVENT_INGEST_KEY` | Defaults provided | `8`, `true`, `900`, `50000`, `100` |
-| **Frontend & Demo App** | `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_DEMO_APP_URL`, `NEXT_PUBLIC_FLAGSMITH_ENV_KEY`, `FLAGSMITH_SERVER_ENV_KEY`, `RELEASEGUARD_API_URL`, `RELEASEGUARD_INGEST_KEY` | **Yes** (Compose defaults set) | `http://localhost:8000`, `http://localhost:3001` |
+| **Frontend & Demo App** | `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_DEMO_APP_URL`, `NEXT_PUBLIC_FLAGSMITH_UI_BASE_URL`, `NEXT_PUBLIC_FLAGSMITH_ENV_KEY`, `FLAGSMITH_SERVER_ENV_KEY`, `RELEASEGUARD_API_URL`, `RELEASEGUARD_PUBLIC_API_URL`, `RELEASEGUARD_INGEST_KEY` | **Yes** (Compose defaults set) | `http://localhost:8000`, `http://localhost:3001` |
 
 ---
 
@@ -325,8 +323,32 @@ Interactive OpenAPI/Swagger documentation is served at `http://localhost:8000/do
    - Reads `releaseguard_agent_enabled` and `category_b_requires_confirmation` from Flagsmith (`8s` cache for status polling; `force_refresh=True` immediately before every protected mutation).
    - If `releaseguard_agent_enabled` is off or Flagsmith is unreachable, mutating Category B/C actions halt with `503 AGENT_HALTED`. Flagsmith can only tighten (never loosen) `PolicyEngine`.
 4. **CLI & MCP Sandboxing:**
-   - `FlagsmithCLIAdapter` executes only allowlisted subcommands via `subprocess.run(..., shell=False)` with timeouts, byte limits, and secret scrubbing.
+   - `FlagsmithCLIAdapter` executes only allowlisted subcommands (`--version`, `api`, `evaluate`) via `subprocess.run(..., shell=False)` with timeouts, byte limits, and secret scrubbing.
    - `FlagsmithMCPManager` enforces per-agent tool allowlists (`MCP_AGENT_ALLOWLISTS`), JSON Schema validation, explicit `environment_name` checks, and `approval_verified=True` on mutating MCP tools.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant AI as ReleaseGuardSupervisor
+    participant POL as PolicyEngine
+    participant GOV as Flagsmith Governance
+    participant REV as Independent Reviewer
+    participant GW as FlagsmithGateway
+
+    AI->>POL: Propose Category C mutation + expected_precondition
+    POL->>GOV: Force-refresh releaseguard_agent_enabled
+    alt Kill switch OFF or Flagsmith unreachable
+        GOV-->>POL: Halted (fail-closed)
+        POL-->>AI: 503 AGENT_HALTED + AuditLog(BLOCKED)
+    else Kill switch ON
+        POL-->>REV: Queue single-use Approval (SHA-256 action_hash)
+        REV->>POL: Approve (requested_by_id != decided_by_id)
+        POL->>GW: Revalidate live Flagsmith state (409 on drift)
+        POL->>GW: Execute mutation via REST/MCP + readback check
+        GW-->>POL: Management + Edge state verified
+        POL-->>AI: Resume LangGraph thread with verified result
+    end
+```
 
 ---
 
@@ -334,29 +356,30 @@ Interactive OpenAPI/Swagger documentation is served at `http://localhost:8000/do
 
 ### Windows (PowerShell)
 ```powershell
+backend\.venv\Scripts\ruff.exe check backend/app backend/tests backend/scripts demo-app
 backend\.venv\Scripts\pytest.exe -q backend\tests
 $env:PYTHONPATH = "demo-app/backend"; backend\.venv\Scripts\pytest.exe -q demo-app\tests
-cd frontend; npx tsc --noEmit; npm run lint; npx vitest run; npm run build
+cd frontend; npx next typegen; npx tsc --noEmit; npm run lint; npx vitest run; npm run build
 ```
 
 ### Linux / macOS
 ```bash
+ruff check backend/app backend/tests backend/scripts demo-app
 backend/.venv/bin/pytest -q backend/tests
 PYTHONPATH=demo-app/backend backend/.venv/bin/pytest -q demo-app/tests
-cd frontend && npx tsc --noEmit && npm run lint && npx vitest run && npm run build
+cd frontend && npx next typegen && npx tsc --noEmit && npm run lint && npx vitest run && npm run build
 ```
 
 ### Observed Verification Results
 
 | Check | Result | Reference |
 |---|---|---|
-| **Backend `pytest`** (`backend/tests`) | **`203 passed`**, `0 failed` | [`test_governance_and_gateway_hardening.py`](backend/tests/test_governance_and_gateway_hardening.py), [`test_flagsmith_gateway.py`](backend/tests/test_flagsmith_gateway.py) |
-| **Backend Ruff** (Flagsmith/gateway/audit/hub modules) | **`All checks passed!`** | `.github/workflows/ci.yml` |
-| **Demo App `pytest`** (`demo-app/tests`) | **`16 passed`**, `0 failed` | [`demo-app/tests/`](demo-app/tests/) |
-| **Frontend `tsc`, `eslint`, `vitest`, `next build`** | **`13 files / 36 tests passed`**, `0` TS/ESLint errors, build exit `0` | [`frontend/__tests__/`](frontend/__tests__/) |
-| **Fresh-Clone Docker Compose (`rg_fresh_test`)** | **5/5 containers healthy**, Alembic `0015_gemini_35_default (head)` | `docker compose up -d --build --wait` |
-| **Secret & Git History Scan** | **`0` secret hits** in tracked files & Git history | `.env` untracked in [`.gitignore`](.gitignore) |
-| **Live Proof (`phase1_live_proof.py` on `#506`)** | **`exit 0` (`443.5s`)** Scenario C/B (`409`), Scenario A (`P=0.99934`), Cat C approval & live Edge readback (`100% express_token_v2`), dev `50/50` restored | [`docs/phase1-live-proof-report.md`](docs/phase1-live-proof-report.md), [`docs/phase1-live-proof-506.json`](docs/phase1-live-proof-506.json) |
+| **Backend `pytest`** (`backend/tests`) | **`219 passed`**, `0 failed` | [`test_audit_regressions.py`](backend/tests/test_audit_regressions.py), [`test_governance_and_gateway_hardening.py`](backend/tests/test_governance_and_gateway_hardening.py) |
+| **Backend & Demo Ruff** (`backend/app`, `tests`, `scripts`, `demo-app`) | **`All checks passed!`** (`0` errors) | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
+| **Demo App `pytest`** (`demo-app/tests`) | **`17 passed`**, `0 failed` | [`demo-app/tests/`](demo-app/tests/) |
+| **Frontend `tsc`, `eslint`, `vitest`, `next build`** | **`14 files / 41 tests passed`**, `0` TS/ESLint errors, build exit `0` | [`frontend/__tests__/`](frontend/__tests__/) |
+| **Clean SQLite Alembic Migration + Compose Config** | `alembic upgrade head` (`0016_unique_users_github_login`) + `docker compose config -q` pass | [`docker-compose.yml`](docker-compose.yml) |
+| **Live Proof (`phase1_live_proof.py` on `#506`, Nov 27)** | **`exit 0` (`443.5s`)** Scenario C/B (`409`), Scenario A (`P=0.99934`), Cat C approval & live Edge readback (`100% express_token_v2`), dev `50/50` restored | [`docs/phase1-live-proof-report.md`](docs/phase1-live-proof-report.md), [`docs/phase1-live-proof-506.json`](docs/phase1-live-proof-506.json) |
 
 ---
 
@@ -368,7 +391,7 @@ ReleaseGuard AI/
 │   ├── workflows/ci.yml              # GitHub Actions CI (backend, demo-app, frontend)
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── backend/
-│   ├── alembic/versions/             # PostgreSQL migrations (0001–0015)
+│   ├── alembic/versions/             # PostgreSQL migrations (0001–0016)
 │   ├── app/
 │   │   ├── agents/                   # LangGraph supervisor, specialist agents, tools, approval_executor
 │   │   ├── analytics/                # Pure-Python Bayesian engine, recommendations, flag health
@@ -379,7 +402,7 @@ ReleaseGuard AI/
 │   │   ├── schemas/                  # Pydantic v2 request/response contracts
 │   │   └── services/                 # PolicyEngine, AgentGovernance, Flagsmith write-back/audit, PatchValidator, scheduler
 │   ├── scripts/                      # Repeatable live proof & benchmark scripts
-│   ├── tests/                        # 203 backend tests (policy, gateway, MCP, CLI, Bayesian, cleanup)
+│   ├── tests/                        # 219 backend tests (policy, gateway, MCP, CLI, Bayesian, cleanup, regressions)
 │   ├── Dockerfile
 │   └── requirements.txt
 ├── frontend/
@@ -387,7 +410,7 @@ ReleaseGuard AI/
 │   ├── components/                   # AppShell, AuthGate, ApprovalActionCard, NotificationBell, EvidenceBadge
 │   ├── hooks/                        # Control plane status & session polling hook
 │   ├── lib/                          # Typed API client, SSE subscriber, Flagsmith deep links
-│   └── __tests__/                    # 13 Vitest suites (36 tests)
+│   └── __tests__/                    # 14 Vitest suites (41 tests)
 ├── demo-app/                         # NovaShop Flagsmith-gated checkout app (:3001 / :8001)
 ├── docs/                             # Engineering walkthrough, verification matrix, proof reports, screenshots
 ├── infrastructure/flagsmith/         # Self-hosted Flagsmith env template & notes
@@ -408,7 +431,7 @@ ReleaseGuard AI/
 - **Two-Arm Bayesian Scope:** `bayesian.py` compares one `control` arm vs. one `treatment` arm (main demo uses 2-arm Experiment `#506` `new_payment_flow`; 3-variant `#503` `checkout_experience_v2` routes unmapped third-arm events to `unattributed_events`).
 - **Flagsmith Native `/results/refresh/` Cooldown:** Enforces a ~180s `429` cooldown, and `is_final` remains `false` while an experiment is `running` even when `variants` and `inference` populate ([investigation notes](docs/flagsmith/native-results-investigation.md)).
 - **Self-Hosted Mode Parity:** [`docker-compose.flagsmith-local.yml`](docker-compose.flagsmith-local.yml) is startup-tested at the Compose/PostgreSQL level; full self-hosted flag and experiment parity is not live-verified (experiments live-verified on Flagsmith Cloud only).
-- **Single-Worker In-Process Scheduler & Caches:** APScheduler, the 8s governance cache, and gateway idempotency cache live in memory; multi-replica production deployments should back these with Redis and an external worker process.
+- **Single-Worker In-Process Scheduler & Caches:** The DB-leased `SchedulerService` polling worker, the 8s governance cache, and gateway idempotency cache live in memory; multi-replica production deployments should run one dedicated scheduler worker or Redis-backed coordination and caches.
 
 ---
 

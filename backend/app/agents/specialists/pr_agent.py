@@ -6,6 +6,7 @@ import ast
 import difflib
 import json
 import re
+from pathlib import PurePosixPath
 from typing import Any
 
 from app.agents.gemini_client import NON_OVERRIDABLE_INJECTION_GUARD, GeminiClient
@@ -146,6 +147,23 @@ def _score_to_risk_level(score: int) -> RiskLevel:
     return RiskLevel.LOW
 
 
+def _is_test_file(filename: str) -> bool:
+    """Return True if `filename` refers to an automated test file or test directory."""
+    clean = filename.replace("\\", "/").strip()
+    if not clean:
+        return False
+    posix = PurePosixPath(clean)
+    if any(part.lower() in {"test", "tests", "__tests__", "spec", "specs"} for part in posix.parts[:-1]):
+        return True
+    name = posix.name.lower()
+    stem = posix.stem.lower()
+    return (
+        stem in {"test", "tests", "spec", "specs"}
+        or name.startswith(("test_", "spec_"))
+        or any(tok in name for tok in ("_test.", "_spec.", ".test.", ".spec."))
+    )
+
+
 def extract_static_pr_signals(files_data: list[dict[str, Any]]) -> dict[str, Any]:
     """Deterministically inspect PR changed files/diffs using AST/pattern checks."""
     static_signals: list[str] = []
@@ -171,7 +189,7 @@ def extract_static_pr_signals(files_data: list[dict[str, Any]]) -> dict[str, Any
         deletions = int(item.get("deletions") or 0)
         total_changes += additions + deletions
 
-        if "test" in filename.lower():
+        if _is_test_file(filename):
             has_test_changes = True
         if any(tok in patch for tok in _UNFLAGGED_MARKERS):
             has_flagsmith_guard = True
@@ -650,16 +668,17 @@ def generate_flag_patch_payload(
     primary_file = target_files[0] if target_files else f"app/services/{safe_key}_guard.py"
 
     existing_before = (base_files or {}).get(primary_file, "")
+    doc_key = str(flag_key).replace('"""', "'''").replace("\r", " ").replace("\n", " ")
     if existing_before and primary_file.endswith(".py"):
         if "is_feature_enabled" in existing_before:
             after_code = existing_before
         else:
             helper_block = (
                 f"\n\ndef is_{safe_key}_enabled(flagsmith_client: object, user_id: str) -> bool:\n"
-                f'    """Evaluate Flagsmith feature `{flag_key}` with safe fallback to False."""\n'
+                f'    """Evaluate Flagsmith feature `{doc_key}` with safe fallback to False."""\n'
                 "    try:\n"
                 "        flags = flagsmith_client.get_identity_flags(identifier=user_id)\n"
-                f'        return bool(flags.is_feature_enabled("{flag_key}"))\n'
+                f"        return bool(flags.is_feature_enabled({flag_key!r}))\n"
                 "    except (AttributeError, RuntimeError, ValueError, TypeError, OSError):\n"
                 "        return False\n"
             )
@@ -676,28 +695,28 @@ def generate_flag_patch_payload(
         )
         if flag_type == FlagType.MULTIVARIATE:
             after_code = (
-                f'"""Flagsmith multivariate evaluation wrapper for `{flag_key}`."""\n\n'
+                f'"""Flagsmith multivariate evaluation wrapper for `{doc_key}`."""\n\n'
                 "from typing import Any\n\n\n"
                 f"def resolve_{safe_key}_variant(flagsmith_client: Any, user_id: str) -> str:\n"
                 '    """Return active checkout/feature variation with safe fallback to v1."""\n'
                 "    try:\n"
                 "        flags = flagsmith_client.get_identity_flags(identifier=user_id)\n"
-                f'        if not flags.is_feature_enabled("{flag_key}"):\n'
+                f"        if not flags.is_feature_enabled({flag_key!r}):\n"
                 '            return "v1"\n'
-                f'        value = flags.get_feature_value("{flag_key}")\n'
+                f"        value = flags.get_feature_value({flag_key!r})\n"
                 '        return str(value) if value else "v1"\n'
                 "    except (AttributeError, RuntimeError, ValueError, TypeError, OSError):\n"
                 '        return "v1"\n'
             )
         else:
             after_code = (
-                f'"""Flagsmith boolean evaluation wrapper for `{flag_key}`."""\n\n'
+                f'"""Flagsmith boolean evaluation wrapper for `{doc_key}`."""\n\n'
                 "from typing import Any\n\n\n"
                 f"def is_{safe_key}_enabled(flagsmith_client: Any, user_id: str) -> bool:\n"
-                f'    """Evaluate `{flag_key}` via Flagsmith with safe fallback to False."""\n'
+                f'    """Evaluate `{doc_key}` via Flagsmith with safe fallback to False."""\n'
                 "    try:\n"
                 "        flags = flagsmith_client.get_identity_flags(identifier=user_id)\n"
-                f'        return bool(flags.is_feature_enabled("{flag_key}"))\n'
+                f"        return bool(flags.is_feature_enabled({flag_key!r}))\n"
                 "    except (AttributeError, RuntimeError, ValueError, TypeError, OSError):\n"
                 "        return False\n"
             )
@@ -910,6 +929,11 @@ async def generate_context_aware_flag_patch(
             parsed = json.loads(cleaned) if cleaned else None
             if isinstance(parsed, dict) and isinstance(parsed.get("files_diff"), list):
                 allowed_base_paths = set(fallback_base.keys()) | set(target_files)
+                allowed_parent_dirs = {
+                    PurePosixPath(p).parent.as_posix()
+                    for p in allowed_base_paths
+                    if "/" in p
+                }
                 validated_diffs: list[dict[str, Any]] = []
                 for entry in parsed["files_diff"]:
                     if not isinstance(entry, dict):
@@ -918,9 +942,20 @@ async def generate_context_aware_flag_patch(
                     after_code = str(entry.get("after_code") or "")
                     if not _is_safe_relative_patch_path(fp) or not _passes_basic_syntax(fp, after_code):
                         continue
-                    # Constrain modifications strictly to known paths when target/base files exist
+                    posix_fp = PurePosixPath(fp)
+                    ext = posix_fp.suffix.lower()
+                    if ext not in {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}:
+                        continue
+                    # Constrain modifications and newly created helpers strictly to known/flag/test code paths
                     if allowed_base_paths and fp not in allowed_base_paths and fp not in fallback_base:
-                        # Allow new flag helper files created alongside target files
+                        parent_dir = posix_fp.parent.as_posix()
+                        is_allowed_new_helper = (
+                            parent_dir in allowed_parent_dirs
+                            or fp.startswith(("app/flags/", "flags/", "src/flags/", "tests/", "test/", "__tests__/"))
+                            or "flag" in posix_fp.name.lower()
+                        )
+                        if not is_allowed_new_helper:
+                            continue
                         action = "create"
                         before_code = ""
                     elif fp in fallback_base:
@@ -1054,6 +1089,7 @@ def _remove_flag_from_python_source(
                 continue
             chosen = node.body if decision else node.orelse
             if_indent = " " * node.col_offset
+            is_elif_node = lines[node.lineno - 1].lstrip().startswith("elif ")
             if not chosen:
                 edits.append((node.lineno, node.end_lineno or node.lineno, ""))
             elif len(chosen) == 1 and isinstance(chosen[0], ast.If) and not decision:
@@ -1066,10 +1102,32 @@ def _remove_flag_from_python_source(
                 reindented = []
                 for idx, ln in enumerate(inner_lines):
                     stripped = ln[dedent_amt:] if len(ln) >= dedent_amt and ln[:dedent_amt].isspace() else ln
-                    if idx == 0 and stripped.lstrip().startswith("elif "):
+                    if idx == 0 and not is_elif_node and stripped.lstrip().startswith("elif "):
                         stripped = if_indent + "if " + stripped.lstrip()[5:]
                     reindented.append(stripped)
                 edits.append((node.lineno, node.end_lineno or node.lineno, "".join(reindented)))
+            elif is_elif_node:
+                # Convert surviving elif branch to `else:` so parent `if` remains valid Python syntax
+                body_start = chosen[0].lineno - 1
+                body_end = chosen[-1].end_lineno or chosen[-1].lineno
+                body_lines = lines[body_start:body_end]
+                target_body_indent = node.col_offset + 4
+                min_indent = min(
+                    (len(ln) - len(ln.lstrip(" ")) for ln in body_lines if ln.strip()),
+                    default=target_body_indent,
+                )
+                indent_delta = min_indent - target_body_indent
+                reindented_body: list[str] = [f"{if_indent}else:\n"]
+                for ln in body_lines:
+                    if not ln.strip():
+                        reindented_body.append(ln)
+                    elif indent_delta > 0 and ln[:indent_delta].isspace():
+                        reindented_body.append(ln[indent_delta:])
+                    elif indent_delta < 0:
+                        reindented_body.append((" " * (-indent_delta)) + ln)
+                    else:
+                        reindented_body.append(ln)
+                edits.append((node.lineno, node.end_lineno or node.lineno, "".join(reindented_body)))
             else:
                 body_start = chosen[0].lineno - 1
                 body_end = chosen[-1].end_lineno or chosen[-1].lineno
@@ -1131,6 +1189,78 @@ def _remove_flag_from_python_source(
     return source
 
 
+def _find_matching_brace(text: str, open_brace_idx: int) -> int | None:
+    """Find matching closing brace starting from `open_brace_idx`, ignoring strings and comments."""
+    depth = 0
+    i = open_brace_idx
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch in ("'", '"', "`"):
+            quote = ch
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == quote:
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch == "/" and i + 1 < n:
+            nxt = text[i + 1]
+            if nxt == "/":
+                nl = text.find("\n", i + 2)
+                i = n if nl == -1 else nl + 1
+                continue
+            if nxt == "*":
+                end_c = text.find("*/", i + 2)
+                i = n if end_c == -1 else end_c + 2
+                continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return None
+
+
+def _unwrap_ts_flag_if_else(source: str, *, escaped_key: str, keep_enabled: bool) -> str:
+    """Unwrap `if ([!]flagsmith.hasFeature('key')) { A } else { B }` with balanced braces."""
+    header_pat = re.compile(
+        rf"""if\s*\(\s*(!\s*)?(?:[\w$.]+\??\.)?hasFeature\(\s*['"`]{escaped_key}['"`]\s*\)\s*\)\s*\{{""",
+        re.DOTALL,
+    )
+    else_pat = re.compile(r"""^\s*else\s*\{""")
+    while True:
+        match = header_pat.search(source)
+        if match is None:
+            break
+        open_a = match.end() - 1
+        close_a = _find_matching_brace(source, open_a)
+        if close_a is None:
+            break
+        negated = bool(match.group(1))
+        take_then = (not keep_enabled) if negated else keep_enabled
+        block_a = source[open_a + 1 : close_a]
+        else_match = else_pat.match(source[close_a + 1 :])
+        if else_match is not None:
+            open_b = close_a + 1 + else_match.end() - 1
+            close_b = _find_matching_brace(source, open_b)
+            if close_b is None:
+                break
+            block_b = source[open_b + 1 : close_b]
+            replacement = (block_a if take_then else block_b).strip()
+            source = source[: match.start()] + replacement + source[close_b + 1 :]
+        else:
+            replacement = block_a.strip() if take_then else ""
+            source = source[: match.start()] + replacement + source[close_a + 1 :]
+    return source
+
+
 def _remove_flag_from_ts_source(
     source: str,
     *,
@@ -1145,15 +1275,8 @@ def _remove_flag_from_ts_source(
         winning_variation if winning_variation is not None else ("enabled" if keep_enabled else "disabled")
     )
 
-    # Unwrap simple `if (flagsmith.hasFeature("key")) { A } else { B }` blocks
-    if_else_pat = re.compile(
-        rf"""if\s*\(\s*(?:[\w$.]+\??\.)?hasFeature\(\s*['"`]{escaped_key}['"`]\s*\)\s*\)\s*\{{([^{{}}]*)\}}\s*else\s*\{{([^{{}}]*)\}}""",
-        re.DOTALL,
-    )
-    source = if_else_pat.sub(
-        lambda m: (m.group(1) if keep_enabled else m.group(2)).strip(),
-        source,
-    )
+    # Unwrap `if (flagsmith.hasFeature("key")) { A } else { B }` blocks (supports nested braces)
+    source = _unwrap_ts_flag_if_else(source, escaped_key=escaped_key, keep_enabled=keep_enabled)
 
     # Replace remaining inline calls
     source = re.sub(

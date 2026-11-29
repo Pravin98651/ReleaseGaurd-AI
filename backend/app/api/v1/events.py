@@ -53,19 +53,34 @@ async def ingest_events(
         .all()
     )
 
-    # Resolve matching experiments per (flag_key, environment_name)
-    flags = (await session.execute(select(FeatureFlag))).scalars().all()
-    flag_id_by_key = {f.key: f.id for f in flags}
-    exps = (
-        (await session.execute(select(Experiment).order_by(Experiment.created_at.desc())))
-        .scalars()
-        .all()
-    )
+    # Resolve matching experiments strictly for flags referenced by this batch
+    batch_flag_keys = {item.flag_key for item in body.events if item.flag_key}
+    flag_id_by_key: dict[str, uuid.UUID] = {}
+    if batch_flag_keys:
+        flags = (
+            (await session.execute(select(FeatureFlag).where(FeatureFlag.key.in_(batch_flag_keys))))
+            .scalars()
+            .all()
+        )
+        flag_id_by_key = {f.key: f.id for f in flags}
+
     exp_lookup: dict[tuple[uuid.UUID, str], uuid.UUID] = {}
-    for exp in exps:
-        pair = (exp.feature_flag_id, exp.environment_name.lower())
-        if pair not in exp_lookup or exp.status == ExperimentStatus.RUNNING:
-            exp_lookup[pair] = exp.id
+    if flag_id_by_key:
+        exps = (
+            (
+                await session.execute(
+                    select(Experiment)
+                    .where(Experiment.feature_flag_id.in_(set(flag_id_by_key.values())))
+                    .order_by(Experiment.created_at.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for exp in exps:
+            pair = (exp.feature_flag_id, exp.environment_name.lower())
+            if pair not in exp_lookup or exp.status == ExperimentStatus.RUNNING:
+                exp_lookup[pair] = exp.id
 
     seen_in_batch: set[str] = set()
     accepted = 0

@@ -642,10 +642,11 @@ class PolicyEngine:
         executor: ExecutorFn,
         post_verifier: PostVerifierFn | None = None,
         rollout_recorder_context: dict[str, Any] | None = None,
+        enforce_distinct_approver: bool | None = None,
     ) -> Approval:
         """Execute an approval following the exact 5-step protocol in docs/database-and-policies.md Sec 5.4:
 
-        1. Hash & TTL Verification
+        1. Hash & TTL Verification (+ distinct reviewer check when enforced)
         2. Atomic Single-Use Conditional UPDATE Lock (pending -> executing)
         3. Live-State Precondition Revalidation (drift -> revalidation_failed)
         4. External Mutation Execution (exactly once)
@@ -665,6 +666,37 @@ class PolicyEngine:
         )
 
         policy_cat = PolicyCategory(approval.policy_category.value)
+        cfg = get_settings()
+        distinct_required = (
+            bool(enforce_distinct_approver)
+            if enforce_distinct_approver is not None
+            else (cfg.APP_ENV == "production" or bool(cfg.REQUIRE_AUTH))
+        )
+        if (
+            distinct_required
+            and policy_cat == PolicyCategory.C
+            and approval.requested_by_id is not None
+            and decided_by_id is not None
+            and decided_by_id == approval.requested_by_id
+        ):
+            await cls.record_audit_log(
+                session,
+                actor_type=ActorType.USER,
+                actor_id=str(decided_by_id),
+                policy_category=PolicyCategory.DENY,
+                event_action="policy.self_approval_blocked",
+                resource_type=approval.target_resource_type,
+                resource_id=approval.target_resource_id,
+                environment_name=approval.environment_name,
+                approval_id=approval.id,
+                action_hash=approval.action_hash,
+                status=AuditStatus.BLOCKED,
+                details={"reason": "Category C requires decided_by_id != requested_by_id"},
+            )
+            await session.commit()
+            raise PolicyViolationError(
+                "Category C approvals require an independent approver (requested_by_id != decided_by_id)."
+            )
 
         # Step 1a: Verify canonical SHA-256 action_hash integrity
         computed_hash = compute_action_hash(
@@ -706,13 +738,18 @@ class PolicyEngine:
 
         now = utcnow()
         expires_at = ensure_utc(approval.expires_at)
-        if expires_at is not None and now > expires_at:
+        if expires_at is not None and now >= expires_at:
             expire_stmt = (
                 update(Approval)
                 .where(Approval.id == approval_id, Approval.status == ApprovalStatus.PENDING)
                 .values(status=ApprovalStatus.EXPIRED, updated_at=now)
             )
-            await session.execute(expire_stmt)
+            exp_res = await session.execute(expire_stmt)
+            if exp_res.rowcount != 1:
+                await session.rollback()
+                raise ApprovalConflictError(
+                    f"Approval {approval_id} is no longer pending."
+                )
             await cls.record_audit_log(
                 session,
                 actor_type=ActorType.SYSTEM,
@@ -815,7 +852,35 @@ class PolicyEngine:
 
         # Step 5: Post-mutation live state verification
         if post_verifier is not None:
-            verify_res = await post_verifier(approval, exec_result)
+            try:
+                verify_res = await post_verifier(approval, exec_result)
+            except Exception as exc:
+                err_msg = scrub_secrets(str(exc))
+                approval.status = ApprovalStatus.FAILED
+                approval.execution_result = {
+                    "execution": redact_dict(exec_result),
+                    "verification_error": err_msg,
+                }
+                approval.updated_at = utcnow()
+                await cls.record_audit_log(
+                    session,
+                    actor_type=ActorType.SYSTEM,
+                    actor_id=str(decided_by_id) if decided_by_id else None,
+                    policy_category=policy_cat,
+                    event_action="flagsmith.verification_failed",
+                    resource_type=approval.target_resource_type,
+                    resource_id=approval.target_resource_id,
+                    environment_name=approval.environment_name,
+                    approval_id=approval.id,
+                    action_hash=approval.action_hash,
+                    status=AuditStatus.FAILED,
+                    details={"error": err_msg},
+                )
+                await session.commit()
+                raise VerificationFailedError(
+                    f"Post-mutation verification raised error: {err_msg}",
+                    details={"error": err_msg},
+                ) from exc
             if not bool(verify_res.get("matches", False)):
                 safe_verify = redact_dict(verify_res)
                 approval.status = ApprovalStatus.FAILED

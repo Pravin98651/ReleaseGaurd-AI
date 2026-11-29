@@ -1,4 +1,4 @@
-"""Shared execution context and DB/client helpers for the 34 manual agent tools."""
+"""Shared execution context and DB/client helpers for ReleaseGuard manual agent tools."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ class ToolExecutionContext:
             .limit(1)
         )
         conn = (await self.session.execute(stmt)).scalar_one_or_none()
-        if conn is not None and conn.access_token_encrypted:
+        if conn is not None and conn.access_token_encrypted and conn.access_token_encrypted != "revoked":
             token = decrypt_token(conn.access_token_encrypted)
             return GitHubClient(token=token)
 
@@ -83,22 +83,31 @@ class ToolExecutionContext:
         if self.flagsmith_client is not None:
             return self.flagsmith_client
 
+        from app.integrations.flagsmith_cli import resolve_flagsmith_profile
+
         cfg = get_settings()
+        profile = resolve_flagsmith_profile(cfg)
+        if profile["deployment_mode"] == "self_hosted" and profile["org_token"]:
+            return FlagsmithClient(
+                org_token=profile["org_token"],
+                api_url=profile["api_url"],
+                edge_api_url=profile["edge_api_url"],
+            )
+
         conn = await self.get_flagsmith_connection()
-        if conn is not None and conn.access_token_encrypted:
+        if conn is not None and conn.access_token_encrypted and conn.access_token_encrypted != "revoked":
             token = decrypt_token(conn.access_token_encrypted)
             return FlagsmithClient(
                 org_token=token,
-                api_url=cfg.FLAGSMITH_API_URL,
-                edge_api_url=cfg.FLAGSMITH_EDGE_API_URL,
+                api_url=profile["api_url"],
+                edge_api_url=profile["edge_api_url"],
             )
 
-        env_token = cfg.FLAGSMITH_ORG_TOKEN.strip()
-        if env_token:
+        if profile["org_token"]:
             return FlagsmithClient(
-                org_token=env_token,
-                api_url=cfg.FLAGSMITH_API_URL,
-                edge_api_url=cfg.FLAGSMITH_EDGE_API_URL,
+                org_token=profile["org_token"],
+                api_url=profile["api_url"],
+                edge_api_url=profile["edge_api_url"],
             )
 
         raise ValueError(
@@ -193,15 +202,19 @@ class ToolExecutionContext:
         flag_key: str,
         *,
         project_id: int | None = None,
+        feature_data: dict[str, Any] | None = None,
+        envs: list[dict[str, Any]] | None = None,
+        segments: list[dict[str, Any]] | None = None,
     ) -> FeatureFlag:
         """Fetch live Flagsmith feature & environment states and upsert local FeatureFlag row."""
         pid = await self.resolve_flagsmith_project_id(project_id)
         if pid is None:
             raise ValueError("Cannot locate Flagsmith project_id to sync feature flag.")
         client = await self.get_flagsmith_client()
-        feature_data = await client.find_flag_by_key(pid, flag_key)
-        if feature_data is None:
+        resolved_feature = feature_data or await client.find_flag_by_key(pid, flag_key)
+        if resolved_feature is None:
             raise ValueError(f"Feature flag '{flag_key}' not found in Flagsmith project {pid}.")
+        feature_data = resolved_feature
 
         feature_id = int(feature_data["id"])
         raw_type = str(feature_data.get("type", "STANDARD")).upper()
@@ -221,8 +234,8 @@ class ToolExecutionContext:
                 for opt in mv_raw
             ]
 
-        envs = await client.list_environments(pid)
-        segments = await client.list_segments(pid)
+        envs = envs if envs is not None else await client.list_environments(pid)
+        segments = segments if segments is not None else await client.list_segments(pid)
         seg_map = {int(s["id"]): s for s in segments if "id" in s}
 
         env_states: dict[str, Any] = {}

@@ -96,7 +96,7 @@ class ReleaseReadinessReportService:
         prof = repo_profile.scalar_one_or_none() if repo_profile is not None else None
 
         pending_apps = [a for a in approvals if a.status == ApprovalStatus.PENDING]
-        blockers = readiness.get("blockers") or []
+        blockers = readiness.get("blocking_issues") or readiness.get("blockers") or []
         warnings = readiness.get("warnings") or []
 
         if pending_apps:
@@ -270,14 +270,18 @@ class DeveloperNotificationService:
     def _validate_webhook_url(webhook_url: str, provider: IntegrationProvider) -> None:
         """Reject non-HTTPS URLs and SSRF targets (localhost, link-local, or private IPs)."""
         parsed = urlsplit(webhook_url.strip())
-        if parsed.scheme != "https" or not parsed.hostname:
-            raise DXIntegrationError("Webhook URL must be a valid HTTPS URL.")
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.port not in (None, 443)
+        ):
+            raise DXIntegrationError("Webhook URL must be a valid HTTPS URL on port 443.")
         host = parsed.hostname.lower().rstrip(".")
         if (
             host in {"localhost", "metadata.google.internal"}
-            or host.endswith(".local")
-            or host.endswith(".internal")
-            or host.endswith(".localhost")
+            or host.endswith((".local", ".internal", ".localhost"))
         ):
             raise DXIntegrationError("Webhook hostname is not permitted (SSRF protection).")
         try:
@@ -286,10 +290,14 @@ class DeveloperNotificationService:
                 raise DXIntegrationError("Private or loopback webhook IP addresses are not permitted.")
         except ValueError:
             pass
-        if provider == IntegrationProvider.SLACK and "slack.com" not in host:
+        if provider == IntegrationProvider.SLACK and host not in {
+            "hooks.slack.com",
+            "hooks.slack-gov.com",
+        }:
             raise DXIntegrationError("Slack webhook URL must use an official hooks.slack.com host.")
-        if provider == IntegrationProvider.DISCORD and not any(
-            d in host for d in ("discord.com", "discordapp.com")
+        if provider == IntegrationProvider.DISCORD and not (
+            host in {"discord.com", "discordapp.com"}
+            or host.endswith((".discord.com", ".discordapp.com"))
         ):
             raise DXIntegrationError("Discord webhook URL must use an official discord.com host.")
 

@@ -161,6 +161,7 @@ async def approve_action(
             approval,
             decided_by_id=operator.id,
             comment=comment,
+            enforce_distinct_approver=is_auth_required(request),
         )
     except PreconditionDriftError as exc:
         if approval.agent_task_id is not None:

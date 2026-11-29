@@ -114,7 +114,10 @@ async def bootstrap_workspace_defaults(
                     )
                 )
 
-        if cfg.FLAGSMITH_ORG_TOKEN.strip():
+        from app.integrations.flagsmith_cli import resolve_flagsmith_profile
+
+        fs_profile = resolve_flagsmith_profile(cfg)
+        if fs_profile["org_token"]:
             fs_exists = (
                 await session.execute(
                     select(IntegrationConnection)
@@ -123,7 +126,7 @@ async def bootstrap_workspace_defaults(
                 )
             ).scalar_one_or_none()
             if fs_exists is None:
-                org_tok = cfg.FLAGSMITH_ORG_TOKEN.strip()
+                org_tok = fs_profile["org_token"]
                 pid = cfg.flagsmith_project_id_int
                 session.add(
                     IntegrationConnection(
@@ -140,6 +143,7 @@ async def bootstrap_workspace_defaults(
                         token_hint=make_token_hint(org_tok),
                         metadata_json={
                             "source": "env",
+                            "deployment_mode": fs_profile["deployment_mode"],
                             "project_id": pid,
                             "environment_keys": cfg.flagsmith_env_keys,
                         },
@@ -198,6 +202,14 @@ def create_app(
         try:
             yield
         finally:
+            pending_tasks = list(getattr(app_instance.state, "background_tasks", ()) or ())
+            for task in pending_tasks:
+                if not task.done():
+                    task.cancel()
+            if pending_tasks:
+                import asyncio
+
+                await asyncio.gather(*pending_tasks, return_exceptions=True)
             await scheduler_svc.stop()
             if getattr(app_instance.state, "engine", None) is None:
                 await dispose_engine()

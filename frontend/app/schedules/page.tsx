@@ -83,6 +83,14 @@ function formatDate(raw?: string | null): string {
   }
 }
 
+function toLocalDateTimeInputValue(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export default function SchedulesPage() {
   const [schedules, setSchedules] = useState<ScheduledJobItem[]>([]);
   const [executions, setExecutions] = useState<JobExecutionItem[]>([]);
@@ -107,13 +115,18 @@ export default function SchedulesPage() {
   const [frequency, setFrequency] = useState<ScheduleFrequency>("daily");
   const [cronExpression, setCronExpression] = useState("0 9 * * *");
   const [intervalMinutes, setIntervalMinutes] = useState<number>(30);
-  const [timezone, setTimezone] = useState<string>(() => {
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    } catch {
-      return "UTC";
-    }
-  });
+  const [timezone, setTimezone] = useState<string>("UTC");
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (resolved) setTimezone(resolved);
+      } catch {
+        // keep UTC fallback
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
   const [startAt, setStartAt] = useState("");
   const [endAt, setEndAt] = useState("");
   const [repoIdCfg, setRepoIdCfg] = useState("");
@@ -208,8 +221,8 @@ export default function SchedulesPage() {
     setCronExpression(s.cron_expression || "0 9 * * *");
     setIntervalMinutes(s.interval_minutes || 30);
     setTimezone(s.timezone || "UTC");
-    setStartAt(s.start_at ? s.start_at.slice(0, 16) : "");
-    setEndAt(s.end_at ? s.end_at.slice(0, 16) : "");
+    setStartAt(toLocalDateTimeInputValue(s.start_at));
+    setEndAt(toLocalDateTimeInputValue(s.end_at));
     const cfg = s.configuration || {};
     setRepoIdCfg(typeof cfg.repository_id === "string" ? cfg.repository_id : "");
     setEnvCfg(typeof cfg.environment_name === "string" ? cfg.environment_name : "");
@@ -232,7 +245,7 @@ export default function SchedulesPage() {
     try {
       const res = await previewSchedule({
         frequency,
-        cron_expression: frequency === "cron" || frequency === "daily" || frequency === "weekly" || frequency === "hourly" || frequency === "monthly" ? cronExpression : null,
+        cron_expression: frequency === "cron" ? cronExpression : null,
         interval_minutes: frequency === "interval_minutes" ? intervalMinutes : null,
         timezone,
         start_at: startAt ? new Date(startAt).toISOString() : null,

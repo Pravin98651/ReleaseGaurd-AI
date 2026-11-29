@@ -2,7 +2,7 @@
 
 This walkthrough demonstrates the complete **Checkout v1 -> Checkout v2** release engineering lifecycle using **ReleaseGuard AI** (`http://localhost:3000`) and the live **NovaShop Demo Storefront** (`http://localhost:3001`).
 
-> **Automated Verification:** This entire sequence (with mocked GitHub/Flagsmith/Gemini HTTP transports over a real SQLite DB, real isolated `PatchValidator`, real pure-Python Bayesian math, and Category C Policy Engine) is also continuously tested in [test_e2e_checkout_workflow.py](file:///c:/Projects/ReleaseGuard%20AI/backend/tests/test_e2e_checkout_workflow.py).
+> **Automated Verification:** This entire sequence (with mocked GitHub/Flagsmith/Gemini HTTP transports over a real SQLite DB, real isolated `PatchValidator`, real pure-Python Bayesian math, and Category C Policy Engine) is also continuously tested in [test_e2e_checkout_workflow.py](../backend/tests/test_e2e_checkout_workflow.py).
 
 ---
 
@@ -16,7 +16,7 @@ This walkthrough demonstrates the complete **Checkout v1 -> Checkout v2** releas
 ### 2. Sync Repository & Pull Request (`/repositories` -> `/pull-requests`)
 1. Go to `/repositories`, sync or add your repository (with `flagsmith_project_id` linked), and optionally run **Scan Flags** to detect existing Flagsmith SDK usages.
 2. Go to `/pull-requests` and click **Sync Pull Requests**.
-3. Select the unflagged `checkout-v2` pull request (see [sample_pr_checkout_v2.diff](file:///c:/Projects/ReleaseGuard%20AI/demo-app/sample_pr_checkout_v2.diff) for reference).
+3. Select the unflagged `checkout-v2` pull request (see [sample_pr_checkout_v2.diff](../demo-app/sample_pr_checkout_v2.diff) for reference).
 
 ### 3. AI Risk Assessment & Feature-Flagged Patch (`/pull-requests`)
 1. Click **Analyze PR** (`POST /api/v1/pull-requests/{id}/analyze`).

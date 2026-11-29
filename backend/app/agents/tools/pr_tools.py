@@ -108,17 +108,43 @@ async def handle_github_list_pull_requests(
 ) -> dict[str, Any]:
     client = await ctx.get_github_client()
     raw = await client.list_pull_requests(args.owner, args.repo, state=args.state)
-    prs = [
-        {
-            "number": p.get("number"),
-            "title": p.get("title", ""),
-            "author": (p.get("user") or {}).get("login", ""),
-            "head_branch": (p.get("head") or {}).get("ref", ""),
-            "base_branch": (p.get("base") or {}).get("ref", ""),
-            "is_draft": bool(p.get("draft", False)),
+    prs = []
+    for p in raw:
+        meta = {
+            "owner": args.owner,
+            "repo": args.repo,
+            "pr_number": p.get("number"),
         }
-        for p in raw
-    ]
+        prs.append(
+            {
+                "number": p.get("number"),
+                "title_sandboxed": wrap_untrusted(
+                    "github_pr_title",
+                    meta,
+                    str(p.get("title") or ""),
+                    max_chars=500,
+                ),
+                "author_sandboxed": wrap_untrusted(
+                    "github_pr_author",
+                    meta,
+                    str((p.get("user") or {}).get("login") or ""),
+                    max_chars=120,
+                ),
+                "head_branch_sandboxed": wrap_untrusted(
+                    "github_pr_head_branch",
+                    meta,
+                    str((p.get("head") or {}).get("ref") or ""),
+                    max_chars=256,
+                ),
+                "base_branch_sandboxed": wrap_untrusted(
+                    "github_pr_base_branch",
+                    meta,
+                    str((p.get("base") or {}).get("ref") or ""),
+                    max_chars=256,
+                ),
+                "is_draft": bool(p.get("draft", False)),
+            }
+        )
     return GitHubListPullRequestsOutput(pull_requests=prs).model_dump(mode="json")
 
 

@@ -1,7 +1,7 @@
 # ReleaseGuard AI — System Architecture
 
-> **Document Scope:** Phase 1 authoritative system architecture for ReleaseGuard AI under `c:\Projects\ReleaseGuard AI`. Downstream builders MUST adhere to these module boundaries, orchestration patterns, external API contracts, safety guards, and runtime configurations.
-> **Related Specs:** [API & Tool Contracts](file:///c:/Projects/ReleaseGuard%20AI/docs/api.md) | [Database Schema & Policy Engine](file:///c:/Projects/ReleaseGuard%20AI/docs/database-and-policies.md)
+> **Document Scope:** Phase 1 authoritative system architecture for ReleaseGuard AI. Downstream builders MUST adhere to these module boundaries, orchestration patterns, external API contracts, safety guards, and runtime configurations.
+> **Related Specs:** [API & Tool Contracts](api.md) | [Database Schema & Policy Engine](database-and-policies.md)
 
 ---
 
@@ -22,7 +22,7 @@ ReleaseGuard AI is an AI-orchestrated **PR Intelligence, Feature Flag Control, a
 ## 2. Monorepo Directory Layout
 
 ```text
-c:\Projects\ReleaseGuard AI\
+ReleaseGuard AI/
 ├── .env.example                    # Complete template of backend, frontend, and demo-app env vars
 ├── .gitignore
 ├── LICENSE                         # MIT License
@@ -129,20 +129,21 @@ The orchestrator is implemented as a single stateful LangGraph `StateGraph` acti
 
 ```mermaid
 flowchart TD
-    START([User Prompt / Task Start]) --> SUP[supervisor_router\nClassify intent & select specialist]
-    SUP --> SPEC[specialist_llm\ngoogle-genai with AFC=Disabled]
-    SPEC -->|No function_calls| FINAL[finalize_response\nPersist summary & complete task]
-    SPEC -->|Has function_calls| GATE[policy_gate\nValidate schema, classify Cat A/B/C,\ncompute action_hash]
-    GATE -->|Category A| EXEC[tool_executor\nExecute tool + verify state + audit]
+    START(["User Prompt / Task Start"]) --> SUP["supervisor_router<br/>Classify intent & select specialist"]
+    SUP --> SPEC["specialist_llm<br/>google-genai with AFC=Disabled"]
+    SPEC -->|No function_calls| FINAL["finalize_response<br/>Persist summary & complete task"]
+    SPEC -->|Has function_calls| GATE["policy_gate<br/>Validate schema, classify Cat A/B/C,<br/>check kill switch & action_hash"]
+    GATE -->|Category A| EXEC["tool_executor<br/>Execute tool + verify state + audit"]
     GATE -->|Category B auto-allowed| EXEC
-    GATE -->|Category B confirm OR Category C| PAUSE[create_approval_and_interrupt\nPersist Approval + interrupt]
-    PAUSE -->|Human Rejects / Expires| REJECT[inject_rejection_tool_msg\nInform Gemini without retry]
+    GATE -->|Category B confirm OR Category C| CREATE["create_approval<br/>Persist Approval + pre-execution hash"]
+    CREATE --> PAUSE["await_approval_interrupt<br/>Suspend thread at LangGraph interrupt"]
+    PAUSE -->|Human Rejects / Expires| REJECT["reject / timeout handler<br/>Append skipped tool msg without retry"]
     PAUSE -->|Human Approves + Live Revalidation OK| EXEC
-    PAUSE -->|Live Revalidation Drift| DRIFT[inject_drift_error_msg\nAbort mutation + audit]
+    PAUSE -->|Live Revalidation Drift| DRIFT["drift handler<br/>Abort mutation + audit"]
     EXEC -->|Tool result appended| SPEC
     REJECT --> SPEC
     DRIFT --> SPEC
-    FINAL --> END([Task Completed])
+    FINAL --> END(["Task Completed"])
 ```
 
 ### 4.2 Manual Function Calling Contract (`google-genai`)
@@ -181,7 +182,7 @@ When `response.function_calls` is non-empty (extracted from `candidates[].conten
 
 ### 4.3 Custom SQLAlchemy LangGraph Checkpointer (`SqlAlchemyCheckpointSaver`)
 
-Because the project supports PostgreSQL (`asyncpg`) AND SQLite (`aiosqlite`) without requiring external `psycopg` v3 C drivers, `backend/app/agents/checkpointer.py` implements LangGraph's `BaseCheckpointSaver` directly over our async SQLAlchemy engine using the `langgraph_checkpoints` table (defined in [Database Schema & Policy Engine](file:///c:/Projects/ReleaseGuard%20AI/docs/database-and-policies.md)).
+Because the project supports PostgreSQL (`asyncpg`) AND SQLite (`aiosqlite`) without requiring external `psycopg` v3 C drivers, `backend/app/agents/checkpointer.py` implements LangGraph's `BaseCheckpointSaver` directly over our async SQLAlchemy engine using the `langgraph_checkpoints` table (defined in [Database Schema & Policy Engine](database-and-policies.md)).
 - `aput` / `aget_tuple` / `alist` serialize checkpoints and pending writes via JSON-safe envelopes (no unsafe `pickle` deserialization).
 - Unit tests may pass `MemorySaver()` for in-memory isolation; runtime always uses `SqlAlchemyCheckpointSaver`.
 
@@ -390,7 +391,7 @@ Evaluated strictly in priority order:
 
 ## Autonomous Release Lifecycle Engine
 
-- **Design Doc:** [docs/release-lifecycle-design.md](docs/release-lifecycle-design.md)
+- **Design Doc:** [release-lifecycle-design.md](release-lifecycle-design.md)
 - **State Machine (`release_state_machine.py`):** 18 lifecycle states with terminal immutability, pause/resume, optimistic concurrency (`version`), and atomic `ReleaseEvent` + `AuditLog` persistence.
 - **Readiness Engine (`release_readiness.py`):** Deterministic weighted scoring (`0–100`) with hard blocker capping (`BLOCKED` / `NOT_READY`).
 - **Orchestrator (`release_orchestrator.py`):** Reuses `pr_agent`, isolated `PatchValidator`, Flagsmith, Bayesian experiments, `PolicyEngine`, `notification_service`, and startup recovery (`recover_interrupted_releases`).
@@ -401,7 +402,7 @@ Evaluated strictly in priority order:
 
 ## Autonomous Release Command Center
 
-- **Design Doc:** [docs/agent-command-center-design.md](docs/agent-command-center-design.md)
+- **Design Doc:** [agent-command-center-design.md](agent-command-center-design.md)
 - **Execution Control (`agent_execution_service.py`):** Formal 18-state machine, safe checkpoint pause/resume, cancellation, retry limits & non-retryable error guards, startup `INTERRUPTED` recovery, and pre-persistence secret redaction.
 - **Control Plane UI:** `/command-center` (KPIs, live SSE status, active execution cards, searchable history) and `/command-center/[executionId]` (timeline, tool inspector, evidence-backed decisions, human approvals, checkpoints), linked directly from `/releases/[id]`.
 
@@ -410,7 +411,7 @@ Evaluated strictly in priority order:
 
 ## Intelligent Release Risk Engine
 
-- **Design Doc:** [docs/intelligent-release-risk-design.md](docs/intelligent-release-risk-design.md)
+- **Design Doc:** [intelligent-release-risk-design.md](intelligent-release-risk-design.md)
 - **Analyzers (`app/services/risk_engine/`):** `CodeImpactAnalyzer`, `DependencyImpactAnalyzer`, `HistoricalFailureAnalyzer`, `TestCoverageAnalyzer`, `ProductionEnvironmentAnalyzer`, `FeatureFlagSuitabilityAnalyzer`, `OperationalReadinessAnalyzer`, and `IntelligentReleaseRiskService`.
 - **Frontend UI:** `/risk-intelligence` and `/risk-intelligence/[assessmentId]`, integrated with `/releases/[id]` and `/command-center`.
 
@@ -418,7 +419,7 @@ Evaluated strictly in priority order:
 
 ## Progressive Delivery Engine Architecture (Phase 4)
 
-See [progressive-delivery-design.md](file:///c:/Projects/ReleaseGuard%20AI/docs/progressive-delivery-design.md) for the complete architecture.
+See [progressive-delivery-design.md](progressive-delivery-design.md) for the complete architecture.
 
 - **Stage Sequence**: `1% -> 5% -> 10% -> 25% -> 50% -> 100%` (`ProgressiveRollout` + `ProgressiveRolloutStage`).
 - **Telemetry & Guardrail Gates**: `MetricCollectionService` computes rates and `p95` latency strictly from real `ExperimentEvent` records; `GuardrailEvaluationService` emits `PASS`, `WARNING`, `BREACH`, `INSUFFICIENT_DATA`, or `STALE_DATA` and never advances on timer alone.
@@ -429,7 +430,7 @@ See [progressive-delivery-design.md](file:///c:/Projects/ReleaseGuard%20AI/docs/
 
 ## Release Intelligence & Learning Engine (Phase 5)
 
-See [release-intelligence-design.md](file:///c:/Projects/ReleaseGuard%20AI/docs/release-intelligence-design.md) for the complete architecture.
+See [release-intelligence-design.md](release-intelligence-design.md) for the complete architecture.
 
 - **Outcome Normalization**: `ReleaseOutcomeNormalizer` turns terminal `Release`, `RollbackOperation`, and `Approval` records into normalized `ReleaseOutcome` rows with explicit `data_quality_flags` and `EvidenceClassification`.
 - **Analytics & Pattern Detection**: `HistoricalReleaseAnalyticsService` computes DORA/rollout KPIs with Wilson confidence intervals; `FailurePatternAnalyzer` enforces minimum sample thresholds (`is_exploratory` for small samples).
@@ -441,7 +442,7 @@ See [release-intelligence-design.md](file:///c:/Projects/ReleaseGuard%20AI/docs/
 
 ## Developer Experience Integration Architecture (Phase 6)
 
-See [phase6-dx-integration-design.md](file:///c:/Projects/ReleaseGuard%20AI/docs/phase6-dx-integration-design.md).
+See [phase6-dx-integration-design.md](phase6-dx-integration-design.md).
 
 - **GitHub Status Checks & PR Comments**: `GitHubStatusCheckService` & `GitHubPullRequestCommentService` publish commit-SHA-scoped Check Runs (superseding stale commits) and update a single marker-identified PR comment (`<!-- releaseguard-ai:pr-summary -->`) in place.
 - **HMAC Webhooks**: `GitHubWebhookService` validates raw-body `X-Hub-Signature-256` and deduplicates by `delivery_id` with retry & dead-letter handling.
@@ -452,7 +453,7 @@ See [phase6-dx-integration-design.md](file:///c:/Projects/ReleaseGuard%20AI/docs
 
 ## Multi-Repository Release Intelligence Architecture (Phase 7)
 
-See [phase7-multi-repo-design.md](file:///c:/Projects/ReleaseGuard%20AI/docs/phase7-multi-repo-design.md).
+See [phase7-multi-repo-design.md](phase7-multi-repo-design.md).
 
 - **Organization & Registry**: `OrganizationManagementService` maps `Repository` instances into `OrganizationRepository` portfolios.
 - **Dependency Graph & Coordination**: `CrossRepositoryDependencyService` & `ReleaseCoordinationEngine` compute topological release orderings, detect cycles, assess downstream impact, and orchestrate `CoordinatedReleasePlan`s over existing `Release`s.

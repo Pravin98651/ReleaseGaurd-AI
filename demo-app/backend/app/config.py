@@ -16,6 +16,7 @@ class DemoSettings(BaseSettings):
     FLAGSMITH_ENVIRONMENT_NAME: str = "development"
     CHECKOUT_FLAG_KEY: str = "checkout_v2"
     RELEASEGUARD_API_URL: str = "http://localhost:8000"
+    RELEASEGUARD_PUBLIC_API_URL: str = "http://localhost:8000"
     RELEASEGUARD_INGEST_KEY: str = "dev-ingest-key-change-me"
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001"
     PSEUDONYM_SALT: str = "novashop-releaseguard-demo"
@@ -30,6 +31,14 @@ class DemoSettings(BaseSettings):
     def cors_origins_list(self) -> list[str]:
         """Parse comma-separated CORS origins cleanly."""
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def public_releaseguard_api_url(self) -> str:
+        """Return browser-safe ReleaseGuard API URL without leaking Docker-internal hostnames."""
+        url = (self.RELEASEGUARD_API_URL or "").strip()
+        if not url or "://backend:" in url or "://backend/" in url:
+            return self.RELEASEGUARD_PUBLIC_API_URL
+        return url
 
 
 @lru_cache
