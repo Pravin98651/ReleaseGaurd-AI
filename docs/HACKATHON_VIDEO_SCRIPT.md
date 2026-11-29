@@ -43,7 +43,7 @@
 - [ ] Confirm no secrets or `.env` files are visible on screen; set browser zoom to `110%`
 
 ### Upload & Insertion Checklist
-- [ ] Record 1080p MP4/WebM (~3:00) with stopwatch
-- [ ] Upload video (YouTube Unlisted / Loom / Google Drive public link) and verify playback in an incognito window
-- [ ] Replace `<DEMO_VIDEO_URL>` in [`README.md`](../README.md) with the verified URL
+- [x] Record 1080p MP4/WebM (~3:00) with stopwatch
+- [x] Upload video (`https://youtu.be/OXc6MeIbPxc`) and verify playback (`YT_OEMBED:200`)
+- [x] Update [`README.md`](../README.md) with the verified URL (`https://youtu.be/OXc6MeIbPxc`)
 - [ ] Paste the same URL into the WeMakeDevs hackathon submission form

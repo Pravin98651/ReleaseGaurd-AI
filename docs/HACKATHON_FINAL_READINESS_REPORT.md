@@ -50,6 +50,6 @@ See [`docs/INTEGRATION_VERIFICATION_MATRIX.md`](INTEGRATION_VERIFICATION_MATRIX.
 - Post-hardening `phase1_live_proof.py --runs 3` hit a transient `edge.api.flagsmith.com` `ConnectTimeout` in Scenario B.
 
 ## J. User Actions Required
-1. **Record & Upload 3-Minute Demo Video:** Follow [`docs/HACKATHON_VIDEO_SCRIPT.md`](HACKATHON_VIDEO_SCRIPT.md).
-2. **Insert Video URL:** Replace `<DEMO_VIDEO_URL>` in [`README.md`](../README.md) and submit the same URL in the hackathon submission form.
+1. **Demo Video:** Recorded & uploaded (`https://youtu.be/OXc6MeIbPxc`, added to `README.md`).
+2. **Push & Submit:** Push `main` to GitHub (`git push origin main`) and submit the repository + YouTube URL in the WeMakeDevs hackathon submission form.
 3. **Optional Re-Run of Live Proof:** Re-run `backend\.venv\Scripts\python.exe backend\scripts\phase1_live_proof.py --environment development --runs 3 --exp-id 506 --flag-key new_payment_flow` if you want a fresh 3/3 JSON artifact on the hardened commit.
