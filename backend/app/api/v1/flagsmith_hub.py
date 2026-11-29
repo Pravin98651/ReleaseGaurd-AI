@@ -8,18 +8,17 @@ from typing import Any, Literal
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
-from app.agents.approval_executor import capture_expected_precondition
-from app.api.deps import AuthenticatedOperator, DBSession, DefaultOperator, build_tool_context
+from app.api.deps import (
+    AuthenticatedOperator,
+    DBSession,
+    DefaultOperator,
+    build_tool_context,
+)
 from app.api.v1.errors import APIException
-from app.core.database import utcnow
-from app.integrations.flagsmith_client import FlagsmithAPIError
 from app.models import (
     ActorType,
-    AnalyticsMode,
     AuditStatus,
     Experiment,
-    FeatureFlag,
-    FlagType,
     PolicyCategory,
 )
 from app.services.flagsmith_service import (

@@ -5,9 +5,6 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.integrations.flagsmith_client import FlagsmithAPIError
 from app.integrations.flagsmith_gateway import FlagsmithGateway
 from app.integrations.flagsmith_mcp import FlagsmithMCPError, FlagsmithMCPManager
@@ -16,7 +13,13 @@ from app.services.agent_governance import (
     clear_governance_cache,
     get_agent_governance_state,
 )
-from app.services.policy_engine import AgentHaltedError, PolicyEngine, PolicyViolationError
+from app.services.policy_engine import (
+    AgentHaltedError,
+    PolicyEngine,
+    PolicyViolationError,
+)
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 class _GovernanceFakeClient:

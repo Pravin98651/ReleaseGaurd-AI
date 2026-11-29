@@ -1,0 +1,78 @@
+name: ReleaseGuard AI CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend (Ruff & Pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install backend dependencies
+        run: pip install --upgrade pip && pip install -r backend/requirements.txt
+      - name: Ruff lint (core Flagsmith & governance modules)
+        run: |
+          ruff check \
+            backend/app/integrations \
+            backend/app/api/v1/audit.py \
+            backend/app/api/v1/flagsmith_hub.py \
+            backend/app/agents/tools/context.py \
+            backend/app/agents/approval_executor.py \
+            backend/app/schemas/tools.py \
+            backend/app/services/agent_governance.py \
+            backend/app/services/flagsmith_writeback.py \
+            backend/app/services/flagsmith_audit.py \
+            backend/tests/test_flagsmith_gateway.py \
+            backend/tests/test_governance_and_gateway_hardening.py
+      - name: Run backend test suite
+        env:
+          APP_ENV: test
+          USE_SQLITE_FALLBACK: "true"
+          SECRET_KEY: ci-test-secret-key-not-for-production-32chars
+        run: pytest -q backend/tests
+
+  demo-app:
+    name: NovaShop Demo App (Pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install demo-app dependencies
+        run: pip install --upgrade pip && pip install -r demo-app/backend/requirements.txt
+      - name: Run demo-app test suite
+        env:
+          PYTHONPATH: demo-app/backend
+        run: pytest -q demo-app/tests
+
+  frontend:
+    name: Frontend (Typecheck, Lint, Vitest, Build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+      - name: ESLint
+        run: npm run lint
+      - name: Vitest suite
+        run: npx vitest run
+      - name: Production build
+        run: npm run build

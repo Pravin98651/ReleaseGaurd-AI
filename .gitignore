@@ -18,6 +18,8 @@ coverage/
 dist/
 build/
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
 
@@ -27,6 +29,7 @@ node_modules/
 out/
 .turbo/
 next-env.d.ts
+*.tsbuildinfo
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
@@ -35,6 +38,7 @@ pnpm-debug.log*
 .env
 .env.*
 !.env.example
+.env*.local
 *.pem
 *.key
 
