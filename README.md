@@ -15,7 +15,7 @@
 ReleaseGuard AI closes the gap between **GitHub Pull Requests**, **Flagsmith Feature Flags & Experiments**, **Deterministic Bayesian Release Decisioning**, **Human-in-the-Loop Policy Governance**, **Progressive Delivery**, and **Automated Flag Cleanup**.
 
 > Built for the **WeMakeDevs Flagsmith Hackathon — Track 02 (AI Agents and Feature Flags)**.  
-> **Demo Video:** *Pending recording/upload — insert final URL here (`<DEMO_VIDEO_URL>`)* · **3-Minute Script & Checklist:** [`docs/HACKATHON_VIDEO_SCRIPT.md`](docs/HACKATHON_VIDEO_SCRIPT.md)
+> **Demo Video:** [Watch the 3-Minute Demo on YouTube](https://youtu.be/OXc6MeIbPxc) · **3-Minute Script & Checklist:** [`docs/HACKATHON_VIDEO_SCRIPT.md`](docs/HACKATHON_VIDEO_SCRIPT.md)
 
 </div>
 
